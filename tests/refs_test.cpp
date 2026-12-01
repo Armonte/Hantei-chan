@@ -9,6 +9,7 @@
 #include "var_refs.h"
 #include "pattern_refs.h"
 #include "ha6_notes.h"
+#include "command_followups.h"
 
 #include <cstdio>
 #include <fstream>
@@ -201,8 +202,64 @@ static void Notes()
 	std::remove("refs_test_notes.tmp");
 }
 
+// Issue #143: commands from the command file -> patterns, and IF 11/35 command follow-ups.
+static Command Cmd(int id, const char* input, int pattern) { Command c; c.id = id; c.input = input; c.pattern = pattern; return c; }
+
+static void CommandFollowups()
+{
+	std::vector<Command> cmds = { Cmd(10, "236A", 5), Cmd(11, "236B", 6), Cmd(10, "623A", 7), Cmd(12, "22C", 5), Cmd(0, "5A", 1) };
+	// First definition of a duplicated ID wins; ID 0 never matches (Cond_TryCommandFollowup skips it).
+	CHECK(cmdrefs::FindCommand(cmds, 10) && cmdrefs::FindCommand(cmds, 10)->pattern == 5);
+	CHECK(!cmdrefs::FindCommand(cmds, 0));
+	CHECK(!cmdrefs::FindCommand(cmds, 99));
+	auto byPattern = cmdrefs::CommandsByPattern(cmds);
+	CHECK(byPattern[5].size() == 2 && byPattern[5][0]->id == 10 && byPattern[5][1]->id == 12);
+	CHECK(byPattern.count(7) == 0);   // the discarded duplicate of 10
+	CHECK(byPattern[6].size() == 1);
+
+	CHECK(cmdrefs::IsCommandParam(11, 0) && !cmdrefs::IsCommandParam(11, 1));
+	CHECK(cmdrefs::IsCommandParam(35, 1) && cmdrefs::IsCommandParam(35, 4) && !cmdrefs::IsCommandParam(35, 0));
+	CHECK(cmdrefs::IsCommandParam(31, 0) && !cmdrefs::IsCommandParam(3, 0));
+
+	Frame_IF c11 = If(11, 0, 10);                // queues pattern 5
+	auto f = cmdrefs::ConditionFollowups(c11, cmds);
+	CHECK(f.size() == 1 && f[0].param == 0 && f[0].commandId == 10 && f[0].pattern == 5 && f[0].queued);
+	c11.parameters[2] = 4;                       // frame jump instead: not queued
+	f = cmdrefs::ConditionFollowups(c11, cmds);
+	CHECK(f.size() == 1 && f[0].pattern == 5 && !f[0].queued);
+	Frame_IF c35 = If(35, 0, 2);                 // p0 = when-gate, not a command
+	c35.parameters[1] = 11; c35.parameters[3] = 99; c35.parameters[4] = 12;
+	f = cmdrefs::ConditionFollowups(c35, cmds);
+	CHECK(f.size() == 3);
+	CHECK(f.size() == 3 && f[0].param == 1 && f[0].pattern == 6 && f[0].queued);
+	CHECK(f.size() == 3 && f[1].param == 3 && f[1].pattern == -1 && !f[1].queued);
+	CHECK(f.size() == 3 && f[2].param == 4 && f[2].pattern == 5 && f[2].queued);
+	CHECK(cmdrefs::ConditionFollowups(If(31, 0, 10), cmds).empty());   // check only, never changes pattern
+
+	// Pattern references pick them up only while a command table is loaded, and moves never rewrite them.
+	FrameData fd;
+	fd.initEmpty(8);
+	Sequence* s = fd.get_sequence(2);
+	s->frames.resize(1);
+	s->frames[0].IF.push_back(c35);
+	s->frames[0].IF.push_back(If(11, 0, 10));
+	CHECK(patrefs::Find(fd, 5).empty());
+	fd.m_commands = cmds;
+	auto refs = patrefs::Find(fd, 5);
+	CHECK(refs.size() == 2);
+	for (const auto& r : refs) CHECK(r.kind == patrefs::Kind::Command && r.pattern == 2 && r.target == 5);
+	CHECK(refs.size() == 2 && refs[0].index == 0 && refs[0].command == 12 && refs[1].index == 1 && refs[1].command == 10);
+	CHECK(patrefs::Find(fd, 6).size() == 1);
+	CHECK(patrefs::Describe(refs[0]).find("cmd 12") != std::string::npos);
+	CHECK(patrefs::Remap(fd, {{5, 7}, {6, 7}}) == 0);
+	CHECK(s->frames[0].IF[0].parameters[1] == 11 && s->frames[0].IF[1].parameters[0] == 10);
+	fd.setGameOverride(Ha6Game::MBTL);   // no command file in that game
+	CHECK(patrefs::Find(fd, 5).empty());
+}
+
 int main(int argc, char** argv)
 {
+	CommandFollowups();
 	Synthetic();
 	Notes();
 	PatternRefs();
