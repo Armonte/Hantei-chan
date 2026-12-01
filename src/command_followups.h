@@ -15,21 +15,40 @@
 //    (LoadCharacterCommandFile 0x46ba10, see cmdfile/cmd_document.h).
 //  - Priority (5th argument, [edi+20h] = p[7]): 0 -> 5000, 1..9999 -> 5000 - v, 10000+ -> v - 10000.
 #include <map>
+#include <set>
 #include <vector>
 
 #include "framedata.h"
 
 namespace cmdrefs {
 
+// Header-only: IfDisplay (a header template) uses these from several build targets.
+
 // Melty Blood command files (_c.txt) only; UNI2/UNIB/UNIST/MBTL have no command file and their
 // IF 11/35 mean something else.
-bool GameUsesCommandFile(Ha6Game g);
+inline bool GameUsesCommandFile(Ha6Game g)
+{
+	return g == Ha6Game::Auto || g == Ha6Game::MBAACC;
+}
 
 // Command row for `id` (first definition wins). nullptr for id 0 or an unknown ID.
-const Command* FindCommand(const std::vector<Command>& commands, int id);
+inline const Command* FindCommand(const std::vector<Command>& commands, int id)
+{
+	if (id == 0) return nullptr;
+	for (const auto& cmd : commands)
+		if (cmd.id == id) return &cmd;
+	return nullptr;
+}
 
 // Whether condition `type` reads a command ID from parameter `param` (IF 11 p0, IF 31 p0, IF 35 p1..p4).
-bool IsCommandParam(int type, int param);
+inline bool IsCommandParam(int type, int param)
+{
+	switch (type) {
+	case 11: case 31: return param == 0;
+	case 35: return param >= 1 && param <= 4;
+	default: return false;
+	}
+}
 
 struct Followup {
 	int param = -1;      // parameter index holding the command ID
@@ -40,10 +59,37 @@ struct Followup {
 
 // The command IDs an IF 11 / IF 35 record checks (IDs of 0 skipped), with each one's pattern.
 // Empty for any other type.
-std::vector<Followup> ConditionFollowups(const Frame_IF& c, const std::vector<Command>& commands);
+inline std::vector<Followup> ConditionFollowups(const Frame_IF& c, const std::vector<Command>& commands)
+{
+	std::vector<Followup> out;
+	if (c.type != 11 && c.type != 35) return out;
+	const bool queued = c.type == 35 || c.parameters[2] == 0;
+	for (int param = 0; param < 5; ++param) {
+		if (!IsCommandParam(c.type, param)) continue;
+		const int id = c.parameters[param];
+		if (id == 0) continue;
+		Followup f;
+		f.param = param;
+		f.commandId = id;
+		if (const Command* cmd = FindCommand(commands, id)) f.pattern = cmd->pattern;
+		f.queued = queued && f.pattern >= 0;
+		out.push_back(f);
+	}
+	return out;
+}
 
 // Effective commands (first definition of each ID) grouped by the pattern they start.
-std::map<int, std::vector<const Command*>> CommandsByPattern(const std::vector<Command>& commands);
+inline std::map<int, std::vector<const Command*>> CommandsByPattern(const std::vector<Command>& commands)
+{
+	std::map<int, std::vector<const Command*>> out;
+	std::set<int> seen;
+	for (const auto& cmd : commands) {
+		if (!seen.insert(cmd.id).second) continue; // later duplicate: discarded by the engine
+		if (cmd.pattern < 0) continue;
+		out[cmd.pattern].push_back(&cmd);
+	}
+	return out;
+}
 
 } // namespace cmdrefs
 
