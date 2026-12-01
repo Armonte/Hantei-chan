@@ -2608,3 +2608,11 @@
 	{"Bounces", "バウンド"},
 	{"0: Reset bounces", "0: バウンドをリセット"},
 	{"1: Don't reset bounces", "1: バウンドをリセットしない"},
+	// Command file integration (#143)
+	{"Pick a command", "コマンドを選択"},
+	{"Filter by ID, input, comment or pattern", "ID・入力・コメント・パターンで絞り込み"},
+	{"Go to the command's pattern: ", "コマンドのパターンへ移動: "},
+	{"Not queued: \"Frame to transition to\" is set, so a match jumps to that frame of this pattern instead", "予約されません: 「遷移先フレーム」が設定されているため、成立時はこのパターンのそのフレームへジャンプします"},
+	{"No pattern: the command ID is not in the loaded command file", "パターンなし: このコマンド ID は読み込んだコマンドファイルにありません"},
+	{"[not in command file]", "[コマンドファイルにありません]"},
+	{"Commands that start this pattern:", "このパターンを開始するコマンド:"},
