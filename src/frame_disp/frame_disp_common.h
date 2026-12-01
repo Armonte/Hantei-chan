@@ -6,7 +6,11 @@
 #include "../ui/ui_style.h"
 #include "../framedata.h"
 #include "../framedata_labels.h"
+#include "../command_followups.h"
 #include <functional>
+#include <algorithm>
+#include <string>
+#include <vector>
 #include "../i18n.h"
 #include "../ini.h"
 #include "../ui/inspector_rows.h"
@@ -59,6 +63,58 @@ static inline bool PatternPickerButton(const char* id, int* value, FrameData* fr
 				if(im::Selectable(name.c_str(), selected)) {
 					*value = n; changed = true; im::CloseCurrentPopup();
 				}
+				if(selected && im::IsWindowAppearing()) im::SetScrollHereY();
+			}
+		}
+		im::EndChild();
+		im::EndPopup();
+	}
+	im::PopID();
+	return changed;
+}
+
+// Optional "go to pattern" action (issue #143). The right pane installs it
+// around IfDisplay so IF 11/35 command fields can follow the command's pattern.
+struct PatternNavigateHook {
+	std::function<void(int pattern)> go;
+};
+inline PatternNavigateHook& CurrentPatternNavigateHook() { static PatternNavigateHook hook; return hook; }
+
+// Small arrow button that opens a filterable list of the loaded command file's
+// commands (ID, input, comment, pattern) for a command-ID field (issue #143).
+// Nothing is drawn when no command table is loaded. Returns true when *value changed.
+static inline bool CommandPickerButton(const char* id, int* value, FrameData* frameData)
+{
+	if(!frameData || frameData->m_commands.empty()) return false;
+	bool changed = false;
+	im::PushID(id);
+	im::SameLine(0, 2.f);
+	if(im::ArrowButton("##cmdpick", ImGuiDir_Down)) im::OpenPopup("##commandPicker");
+	if(im::IsItemHovered()) im::SetTooltip("%s", TXT("Pick a command"));
+	if(im::BeginPopup("##commandPicker")) {
+		static char filter[64] = "";
+		if(im::IsWindowAppearing()) { filter[0] = 0; im::SetKeyboardFocusHere(); }
+		im::SetNextItemWidth(ui::Px(300.f));
+		im::InputTextWithHint("##filter", TXT("Filter by ID, input, comment or pattern"), filter, sizeof(filter));
+		auto lower = [](std::string t) { for(auto& c : t) c = (char)tolower((unsigned char)c); return t; };
+		const std::string f = lower(filter);
+		if(im::BeginChild("##list", ImVec2(ui::Px(520.f), ui::Px(320.f)), ImGuiChildFlags_None)) {
+			const int count = frameData->get_sequence_count();
+			std::vector<int> seen;
+			for(const auto& cmd : frameData->m_commands) {
+				if(std::find(seen.begin(), seen.end(), cmd.id) != seen.end()) continue; // later duplicate: unused
+				seen.push_back(cmd.id);
+				std::string text = std::to_string(cmd.id) + ": " + cmd.input;
+				if(!cmd.comment.empty()) text += "  " + cmd.comment;
+				if(cmd.pattern >= 0 && cmd.pattern < count) text += "  -> " + frameData->GetDecoratedName(cmd.pattern);
+				else if(cmd.pattern >= 0) text += "  -> " + std::to_string(cmd.pattern);
+				if(!f.empty() && lower(text).find(f) == std::string::npos) continue;
+				const bool selected = *value == cmd.id;
+				im::PushID(cmd.id);
+				if(im::Selectable(text.c_str(), selected)) {
+					*value = cmd.id; changed = true; im::CloseCurrentPopup();
+				}
+				im::PopID();
 				if(selected && im::IsWindowAppearing()) im::SetScrollHereY();
 			}
 		}

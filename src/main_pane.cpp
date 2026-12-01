@@ -1,4 +1,7 @@
 #include <algorithm>
+#include <map>
+#include <string>
+#include <vector>
 #include "main_pane.h"
 #include "pattern_disp.h"
 #include "frame_disp.h"
@@ -12,12 +15,59 @@
 #include "fpanim_play.h"
 #include "paste_notice.h"
 #include "char_diff.h"
+#include "command_followups.h"
 
 MainPane::MainPane(Render* render, FrameData *framedata, FrameState &fs) : DrawWindow(render, framedata, fs),
 decoratedNames(nullptr)
 {
 	
 }
+
+namespace {
+// Commands (from the loaded _c.txt) that start each pattern, for the pattern dropdown (#143).
+// Empty when no command file is loaded or the game has none.
+std::map<int, std::vector<const Command*>> PatternCommands(FrameData* fd)
+{
+	if (!fd || fd->m_commands.empty() || !cmdrefs::GameUsesCommandFile(fd->game())) return {};
+	return cmdrefs::CommandsByPattern(fd->m_commands);
+}
+
+std::string CommandInputs(const std::vector<const Command*>& cmds)
+{
+	std::string out;
+	for (const Command* c : cmds) {
+		if (!out.empty()) out += ", ";
+		out += c->input;
+	}
+	return out;
+}
+
+void CommandsTooltip(const std::vector<const Command*>& cmds)
+{
+	ImGui::BeginTooltip();
+	ImGui::TextUnformatted(TXT("Commands that start this pattern:"));
+	for (const Command* c : cmds) {
+		if (c->comment.empty()) ImGui::Text("%d: %s", c->id, c->input.c_str());
+		else ImGui::Text("%d: %s  %s", c->id, c->input.c_str(), c->comment.c_str());
+	}
+	ImGui::EndTooltip();
+}
+
+// After a pattern row's Selectable: the commands that start it, right-aligned, with a tooltip (#143).
+void DrawCommandsSuffix(const std::map<int, std::vector<const Command*>>& byPattern, int n, const std::string& name)
+{
+	auto cmds = byPattern.find(n);
+	if (cmds == byPattern.end()) return;
+	const bool hovered = ImGui::IsItemHovered();
+	const std::string inputs = CommandInputs(cmds->second);
+	const float nameW = ImGui::CalcTextSize(name.c_str()).x;
+	const float inputsW = ImGui::CalcTextSize(inputs.c_str()).x;
+	const float right = ImGui::GetWindowContentRegionMax().x;
+	ImGui::SameLine(std::max(nameW + ui::Px(16.f), right - inputsW));
+	ImGui::TextDisabled("%s", inputs.c_str());
+	if (hovered || ImGui::IsItemHovered()) CommandsTooltip(cmds->second);
+}
+} // namespace
 
 void MainPane::RegenerateNames()
 {
@@ -85,12 +135,16 @@ void MainPane::Draw()
 				if(query && strlen(query) > 0)
 				{
 					auto count = frameData->get_sequence_count();
+					const auto searchCommands = PatternCommands(frameData);
 					for(int n = 0; n < count; n++)
 					{
 						auto patternSeq = frameData->get_sequence(n);
 						if(!patternSeq || PatternHidden(n)) continue;
 
 						std::string displayName = frameData->GetDecoratedName(n);
+						// Commands that start the pattern are searchable too ("236A") (#143).
+						auto cmds = searchCommands.find(n);
+						if (cmds != searchCommands.end()) displayName += "  [" + CommandInputs(cmds->second) + "]";
 						ImSearch::SearchableItem(displayName.c_str(),
 							[&, n](const char* name)
 							{
@@ -123,6 +177,7 @@ void MainPane::Draw()
 			auto count = frameData->get_sequence_count();
 			DrawHideEmptyToggles();
 			im::Separator();
+			const auto patternCommands = PatternCommands(frameData);
 			// Regenerate all names when dropdown is open to show current modified status
 			for (int n = 0; n < count; n++)
 			{
@@ -137,6 +192,7 @@ void MainPane::Draw()
 					currState.currentTick = 0;  // Reset tick when changing pattern
 				}
 				if (diffColor) im::PopStyleColor();
+				DrawCommandsSuffix(patternCommands, n, decoratedNames[n]);
 
 				// Set the initial focus when opening the combo (scrolling + keyboard navigation focus)
 				if (is_selected)
@@ -751,6 +807,7 @@ void MainPane::DrawPatternListBody()
 					const bool listNav = im::IsWindowFocused() && im::GetIO().NavVisible;
 					const bool follow = patternListShown != currState.pattern && !popupOpen && !listNav
 						&& currState.pattern >= 0 && currState.pattern < count;
+					const auto patternCommands = PatternCommands(frameData);
 					ImGuiListClipper clip;
 					clip.Begin((int)rows.size());
 					if (follow) {
@@ -764,7 +821,8 @@ void MainPane::DrawPatternListBody()
 							const bool sel = currState.pattern == n;
 							im::PushID(n);
 							const bool diffColor = PushDiffColor(n);
-							const bool clicked = im::Selectable(frameData->GetDecoratedName(n).c_str(), sel);
+							const std::string rowName = frameData->GetDecoratedName(n);
+							const bool clicked = im::Selectable(rowName.c_str(), sel);
 							if (diffColor) im::PopStyleColor();
 							if (clicked)
 							{
@@ -783,6 +841,7 @@ void MainPane::DrawPatternListBody()
 									im::SetScrollHereY(0.3f);
 								patternListShown = currState.pattern;
 							}
+							DrawCommandsSuffix(patternCommands, n, rowName);
 						}
 				}
 				im::EndChild();
