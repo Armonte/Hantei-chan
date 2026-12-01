@@ -1,5 +1,6 @@
 #include "pattern_refs.h"
 #include "framedata.h"
+#include "command_followups.h"
 
 #include <algorithm>
 #include <set>
@@ -65,6 +66,7 @@ std::vector<Ref> Find(FrameData& fd, int target)
 {
 	std::vector<Ref> out;
 	const int count = fd.get_sequence_count();
+	const bool useCommands = !fd.m_commands.empty() && cmdrefs::GameUsesCommandFile(fd.game());
 	for (int p = 0; p < count; ++p) {
 		Sequence* seq = fd.get_sequence(p);
 		if (!seq) continue;
@@ -76,6 +78,19 @@ std::vector<Ref> Find(FrameData& fd, int target)
 				r.pattern = p; r.frame = f; r.kind = kind; r.index = index; r.target = t; r.label = s.label;
 				out.push_back(r);
 			});
+			if (!useCommands) continue;
+			const auto& ifs = seq->frames[f].IF;
+			for (int i = 0; i < (int)ifs.size(); ++i) {
+				for (const auto& fu : cmdrefs::ConditionFollowups(ifs[i], fd.m_commands)) {
+					if (!fu.queued || (target >= 0 && fu.pattern != target)) continue;
+					Ref r;
+					r.pattern = p; r.frame = f; r.kind = Kind::Command; r.index = i; r.target = fu.pattern;
+					r.command = fu.commandId;
+					r.label = ifs[i].type == 11 ? "IF11 command input: queue command pattern"
+					                            : "IF35 custom cancel: queue command pattern";
+					out.push_back(r);
+				}
+			}
 		}
 	}
 	return out;
@@ -85,7 +100,8 @@ std::string Describe(const Ref& r)
 {
 	std::string s = "Pattern " + std::to_string(r.pattern) + " frame " + std::to_string(r.frame);
 	if (r.kind == Kind::Effect) s += " EF#" + std::to_string(r.index);
-	if (r.kind == Kind::Condition) s += " IF#" + std::to_string(r.index);
+	if (r.kind == Kind::Condition || r.kind == Kind::Command) s += " IF#" + std::to_string(r.index);
+	if (r.kind == Kind::Command) s += " cmd " + std::to_string(r.command);
 	s += ": " + std::string(r.label) + " -> " + std::to_string(r.target);
 	return s;
 }

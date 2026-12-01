@@ -480,6 +480,7 @@ public:
 	static constexpr size_t kUndoDirtyFeedCap = 4096;
 	std::vector<Command> m_commands;
 	std::string m_commandsPath;     // _c.txt the command table came from (empty = none)
+	uint64_t m_commandsVersion = 0; // bumped whenever m_commands is rebuilt (caches of command follow-ups)
 
 	// Set when the data came from an MBAC Hantei4 .DAT (header, parts and CG
 	// blobs). save() writes HA4 for such data unless the target is *.ha6.

@@ -25,6 +25,7 @@ void ApplyCommandTable(FrameData& frameData, const Document& doc, const std::str
 		frameData.m_commands.push_back(std::move(cmd));
 	}
 	frameData.m_commandsPath = path;
+	++frameData.m_commandsVersion;
 }
 
 } // namespace cmdfile

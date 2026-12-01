@@ -115,6 +115,7 @@ add_executable(${EXE}
 	src/copy_data.cpp
 	src/var_refs.cpp
 	src/pattern_refs.cpp
+	src/command_followups.cpp
 	src/ha6_notes.cpp
 	src/bgm_player.cpp
 	src/hud_colors.cpp
@@ -743,6 +744,7 @@ add_executable(refs_test
 	tests/refs_test.cpp
 	src/var_refs.cpp
 	src/pattern_refs.cpp
+	src/command_followups.cpp
 	src/ha6_notes.cpp
 	src/framedata.cpp
 	src/framedata_load.cpp src/app_log.cpp
@@ -759,7 +761,7 @@ if(MINGW)
 endif()
 add_test(NAME refs COMMAND refs_test)
 
-add_executable(ha6_notes_test tests/ha6_notes_test.cpp src/ha6_notes.cpp src/undo_manager.cpp src/pattern_refs.cpp
+add_executable(ha6_notes_test tests/ha6_notes_test.cpp src/ha6_notes.cpp src/undo_manager.cpp src/pattern_refs.cpp src/command_followups.cpp
 	src/framedata.cpp src/framedata_load.cpp src/app_log.cpp src/framedata_save.cpp
 	src/framedata_ha4.cpp ${HAN2_MODEL_SOURCES} src/misc.cpp tinyalloc/tinyalloc.c)
 target_include_directories(ha6_notes_test PRIVATE "." "src" "third_party" "${CMAKE_BINARY_DIR}/generated")
