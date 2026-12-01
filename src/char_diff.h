@@ -78,6 +78,18 @@ std::vector<FieldDiff> HeaderFields(const Sequence* mine, const Sequence* other)
 // a or b may be null (frame missing on that side): every field of the other one is listed then.
 std::vector<FieldDiff> FrameFields(const Frame* mine, const Frame* other);
 
+// Revert (issue #140): make `mine` equal to the other side (the reference). Each returns true when it changed something.
+// The caller owns the editor side of the edit (undo step, FrameData::mark_modified, cross-game conform).
+// One row of HeaderFields / FrameFields (its area and field name, as listed): header fields with area aHeader; frame
+// fields need the frame on both sides. A count row ("layer count", "EF count", "IF count") resizes the list to the other
+// side's count (common entries kept, the other side's extra entries copied); a box row copies or removes that box slot.
+bool RevertField(Sequence& mine, const Sequence* other, int frame, uint32_t area, const std::string& field);
+// One whole frame (AF / AS / AT / EF / IF / boxes); only a frame that exists on both sides.
+bool RevertFrame(Sequence& mine, const Sequence* other, int frame);
+// One whole pattern: header and every frame, frame count included. A pattern missing on the other side empties the slot;
+// `mine` grows when the other side's table is longer.
+bool RevertPattern(std::vector<Sequence>& mine, const std::vector<Sequence>& other, int index);
+
 // Shared with the pattern lists (MainPane): the differing patterns of the character the diff belongs to (and the reverse
 // marks for the other side when it is open in a view). Set by the main frame; cleared when the diff is cleared.
 struct ListMarks {

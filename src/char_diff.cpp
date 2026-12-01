@@ -4,6 +4,8 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <type_traits>
+#include <utility>
 
 namespace chardiff {
 
@@ -50,8 +52,16 @@ const PatternDiff* Result::find(int pattern) const
 // One walk over a pair of structures serves both the fast check (out == null: only "any difference" per area) and the
 // detail view (out: one row per differing field). Text is only built for fields that differ.
 namespace {
+// Assigns the other side's value when the visited side is mutable (revert); a no-op on the const (compare) walk.
+template<class T, class U> void Assign(T& a, const U& b)
+{
+	if constexpr (!std::is_const_v<T>) a = static_cast<T>(b);
+}
+
 struct Sink {
 	std::vector<FieldDiff>* out = nullptr;
+	const std::string* target = nullptr;   // revert mode: copy the other side's value of this field (full name) into mine
+	bool applied = false;                  // revert mode: the target field was found differing and copied
 	uint32_t areas = 0;
 	uint32_t area = 0;          // area of the fields being visited
 	char prefix[32] = {};       // "L1 " for layer fields, "EF 2 " ...
@@ -63,23 +73,53 @@ struct Sink {
 		FieldDiff d; d.area = area; d.field = std::string(prefix) + name; d.mine = a; d.other = b;
 		out->push_back(std::move(d));
 	}
+	// Revert mode: is `name` (under the current prefix) the field being reverted?
+	bool matches(const char* name) const
+	{
+		const size_t pl = strlen(prefix);
+		return target->size() == pl + strlen(name) && target->compare(0, pl, prefix) == 0 && target->compare(pl, std::string::npos, name) == 0;
+	}
+	// A differing field: a row (compare / detail), or the copy when it is the reverted one.
+	template<class T, class U, class Fmt> void diff(const char* name, T& a, const U& b, Fmt fmt)
+	{
+		if (target) { if (!applied && matches(name)) { Assign(a, b); applied = true; } return; }
+		row(name, fmt(a), fmt(b));
+	}
 	static std::string num(long long v) { return std::to_string(v); }
 	static std::string hex(unsigned long long v) { char b[32]; snprintf(b, sizeof b, "0x%llX", v); return b; }
 	static std::string flt(double v) { char b[48]; snprintf(b, sizeof b, "%g", v); return b; }
-	void I(const char* name, long long a, long long b) { if (a != b) row(name, num(a), num(b)); }
-	void H(const char* name, unsigned long long a, unsigned long long b) { if (a != b) row(name, hex(a), hex(b)); }
-	void F(const char* name, double a, double b) { if (a != b) row(name, flt(a), flt(b)); }
-	void B(const char* name, bool a, bool b) { if (a != b) row(name, a ? "on" : "off", b ? "on" : "off"); }
-	void S(const char* name, const std::string& a, const std::string& b) { if (a != b) row(name, "\"" + a + "\"", "\"" + b + "\""); }
-	void Arr(const char* name, const int* a, const int* b, int n)
+	template<class T, class U> void I(const char* name, T& a, const U& b) { if ((long long)a != (long long)b) diff(name, a, b, [](const auto& v) { return num((long long)v); }); }
+	template<class T, class U> void H(const char* name, T& a, const U& b) { if ((unsigned long long)a != (unsigned long long)b) diff(name, a, b, [](const auto& v) { return hex((unsigned long long)v); }); }
+	template<class T, class U> void F(const char* name, T& a, const U& b) { if ((double)a != (double)b) diff(name, a, b, [](const auto& v) { return flt((double)v); }); }
+	template<class T, class U> void B(const char* name, T& a, const U& b) { if ((bool)a != (bool)b) diff(name, a, b, [](const auto& v) { return std::string(v ? "on" : "off"); }); }
+	template<class T, class U> void S(const char* name, T& a, const U& b) { if (a != b) diff(name, a, b, [](const auto& v) { return "\"" + std::string(v) + "\""; }); }
+	template<class T, class U> void Arr(const char* name, T* a, const U* b, int n)
 	{
 		for (int i = 0; i < n; i++) { char nm[64]; snprintf(nm, sizeof nm, "%s[%d]", name, i); I(nm, a[i], b[i]); }
 	}
+	// Element count of a list (layers, EF, IF). Reverting it resizes mine to the other side's count: the common entries
+	// stay, the extra ones of the other side are copied.
+	template<class VA, class VB> void Count(const char* name, VA& a, const VB& b)
+	{
+		if (a.size() == b.size()) return;
+		if (target) {
+			if (applied || !matches(name)) return;
+			applied = true;
+			if constexpr (!std::is_const_v<VA>) {
+				const size_t n = std::min(a.size(), b.size());
+				a.resize(b.size());
+				for (size_t i = n; i < b.size(); i++) a[i] = b[i];
+			}
+			return;
+		}
+		row(name, num((long long)a.size()), num((long long)b.size()));
+	}
 	// Whether this sink only needs a yes / no for `bit` and already has it (skip the rest of the area).
-	bool settled(uint32_t bit) const { return !out && (areas & bit); }
+	bool settled(uint32_t bit) const { return !out && !target && (areas & bit); }
 };
 
-void VisitLayer(Sink& s, const Layer_Type& a, const Layer_Type& b)
+template<class A>
+void VisitLayer(Sink& s, A& a, const Layer_Type& b)
 {
 	s.I("sprite", a.spriteId, b.spriteId);
 	s.B("parts (usePat)", a.usePat, b.usePat);
@@ -96,7 +136,8 @@ void VisitLayer(Sink& s, const Layer_Type& a, const Layer_Type& b)
 	s.I("draw bucket (AFPL)", a.priority, b.priority);
 }
 
-void VisitAF(Sink& s, const Frame_AF& a, const Frame_AF& b)
+template<class A>
+void VisitAF(Sink& s, A& a, const Frame_AF& b)
 {
 	s.area = aAF;
 	s.I("duration", a.duration, b.duration);
@@ -112,7 +153,7 @@ void VisitAF(Sink& s, const Frame_AF& a, const Frame_AF& b)
 	s.I("frame ID (AFID)", a.frameId, b.frameId);
 	for (int i = 0; i < 4; i++) { char nm[32]; snprintf(nm, sizeof nm, "AFPA[%d]", i); s.I(nm, a.param[i], b.param[i]); }
 	s.B("AFJH", a.afjh, b.afjh);
-	s.I("layer count", (long long)a.layers.size(), (long long)b.layers.size());
+	s.Count("layer count", a.layers, b.layers);
 	const size_t n = std::min(a.layers.size(), b.layers.size());
 	for (size_t i = 0; i < n && !s.settled(aAF); i++) {
 		snprintf(s.prefix, sizeof s.prefix, "L%zu ", i);
@@ -121,7 +162,8 @@ void VisitAF(Sink& s, const Frame_AF& a, const Frame_AF& b)
 	s.prefix[0] = 0;
 }
 
-void VisitAS(Sink& s, const Frame_AS& a, const Frame_AS& b)
+template<class A>
+void VisitAS(Sink& s, A& a, const Frame_AS& b)
 {
 	s.area = aAS;
 	s.H("movement flags", a.movementFlags, b.movementFlags);
@@ -146,7 +188,8 @@ void VisitAS(Sink& s, const Frame_AS& a, const Frame_AS& b)
 	s.I("ASCF", a.ascf, b.ascf);
 }
 
-void VisitAT(Sink& s, const Frame_AT& a, const Frame_AT& b)
+template<class A>
+void VisitAT(Sink& s, A& a, const Frame_AT& b)
 {
 	s.area = aAT;
 	s.H("guard flags", a.guard_flags, b.guard_flags);
@@ -186,11 +229,11 @@ void VisitAT(Sink& s, const Frame_AT& a, const Frame_AT& b)
 	s.I("ATVD", a.atvd, b.atvd);
 }
 
-template<class V>
-void VisitEF(Sink& s, const V& a, const V& b)
+template<class VA, class VB>
+void VisitEF(Sink& s, VA& a, const VB& b)
 {
 	s.area = aEF;
-	s.I("EF count", (long long)a.size(), (long long)b.size());
+	s.Count("EF count", a, b);
 	const size_t n = std::min(a.size(), b.size());
 	for (size_t i = 0; i < n && !s.settled(aEF); i++) {
 		snprintf(s.prefix, sizeof s.prefix, "EF %zu ", i);
@@ -201,11 +244,11 @@ void VisitEF(Sink& s, const V& a, const V& b)
 	s.prefix[0] = 0;
 }
 
-template<class V>
-void VisitIF(Sink& s, const V& a, const V& b)
+template<class VA, class VB>
+void VisitIF(Sink& s, VA& a, const VB& b)
 {
 	s.area = aIF;
-	s.I("IF count", (long long)a.size(), (long long)b.size());
+	s.Count("IF count", a, b);
 	const size_t n = std::min(a.size(), b.size());
 	for (size_t i = 0; i < n && !s.settled(aIF); i++) {
 		snprintf(s.prefix, sizeof s.prefix, "IF %zu ", i);
@@ -229,21 +272,39 @@ std::string BoxText(const Hitbox& h)
 	char b[96]; snprintf(b, sizeof b, "%d, %d, %d, %d", h.xy[0], h.xy[1], h.xy[2], h.xy[3]); return b;
 }
 
-void VisitBoxes(Sink& s, const BoxList& a, const BoxList& b)
+// Box slots present on one side only, or with other coordinates. Reverting one copies the other side's box into the
+// slot, or empties the slot when the other side has none there.
+template<class BA>
+void VisitBoxes(Sink& s, BA& a, const BoxList& b)
 {
 	s.area = aBoxes;
-	auto ia = a.begin(), ib = b.begin();
-	while ((ia != a.end() || ib != b.end()) && !s.settled(aBoxes)) {
-		if (ib == b.end() || (ia != a.end() && ia->first < ib->first)) { s.row(BoxName(ia->first).c_str(), BoxText(ia->second), "-"); ++ia; }
-		else if (ia == a.end() || ib->first < ia->first) { s.row(BoxName(ib->first).c_str(), "-", BoxText(ib->second)); ++ib; }
+	int revertKey = -1;
+	auto diffRow = [&](int key, const Hitbox* ha, const Hitbox* hb) {
+		const std::string name = BoxName(key);
+		if (s.target) { if (revertKey < 0 && s.matches(name.c_str())) revertKey = key; return; }
+		s.row(name.c_str(), ha ? BoxText(*ha) : "-", hb ? BoxText(*hb) : "-");
+	};
+	auto ia = a.begin();
+	auto ib = b.begin();
+	while ((ia != a.end() || ib != b.end()) && !s.settled(aBoxes) && revertKey < 0) {
+		if (ib == b.end() || (ia != a.end() && ia->first < ib->first)) { diffRow(ia->first, &ia->second, nullptr); ++ia; }
+		else if (ia == a.end() || ib->first < ia->first) { diffRow(ib->first, nullptr, &ib->second); ++ib; }
 		else {
-			if (memcmp(ia->second.xy, ib->second.xy, sizeof ia->second.xy) != 0) s.row(BoxName(ia->first).c_str(), BoxText(ia->second), BoxText(ib->second));
+			if (memcmp(ia->second.xy, ib->second.xy, sizeof ia->second.xy) != 0) diffRow(ia->first, &ia->second, &ib->second);
 			++ia; ++ib;
 		}
 	}
+	if (revertKey < 0 || s.applied) return;
+	s.applied = true;
+	if constexpr (!std::is_const_v<BA>) {
+		auto it = b.find(revertKey);
+		if (it != b.end()) a[revertKey] = it->second;
+		else a.erase(revertKey);
+	}
 }
 
-void VisitFrame(Sink& s, const Frame& a, const Frame& b)
+template<class A>
+void VisitFrame(Sink& s, A& a, const Frame& b)
 {
 	VisitAF(s, a.AF, b.AF);
 	VisitAS(s, a.AS, b.AS);
@@ -253,7 +314,8 @@ void VisitFrame(Sink& s, const Frame& a, const Frame& b)
 	VisitBoxes(s, a.hitboxes, b.hitboxes);
 }
 
-void VisitHeader(Sink& s, const Sequence& a, const Sequence& b)
+template<class A>
+void VisitHeader(Sink& s, A& a, const Sequence& b)
 {
 	s.area = aHeader;
 	s.S("name", a.name, b.name);
@@ -361,6 +423,43 @@ std::vector<FieldDiff> FrameFields(const Frame* mine, const Frame* other)
 	Sink s; s.out = &out;
 	VisitFrame(s, mine ? *mine : EmptyFrame(), other ? *other : EmptyFrame());
 	return out;
+}
+
+bool RevertField(Sequence& mine, const Sequence* other, int frame, uint32_t area, const std::string& field)
+{
+	Sink s; s.target = &field;
+	if (area == aHeader) {
+		VisitHeader(s, mine, other ? *other : EmptySeq());
+		return s.applied;
+	}
+	if (!other || frame < 0 || frame >= (int)mine.frames.size() || frame >= (int)other->frames.size()) return false;
+	VisitFrame(s, mine.frames[frame], other->frames[frame]);
+	return s.applied;
+}
+
+bool RevertFrame(Sequence& mine, const Sequence* other, int frame)
+{
+	if (!other || frame < 0 || frame >= (int)mine.frames.size() || frame >= (int)other->frames.size()) return false;
+	Sink s;
+	VisitFrame(s, std::as_const(mine.frames[frame]), other->frames[frame]);
+	if (!s.areas) return false;
+	mine.frames[frame] = other->frames[frame];
+	return true;
+}
+
+bool RevertPattern(std::vector<Sequence>& mine, const std::vector<Sequence>& other, int index)
+{
+	if (index < 0) return false;
+	const Sequence* a = index < (int)mine.size() ? &mine[index] : nullptr;
+	const Sequence* b = index < (int)other.size() ? &other[index] : nullptr;
+	if (!ComparePattern(a, b, index, nullptr)) return false;
+	if (!PatternExists(b)) {   // only on this side: empty the slot
+		mine[index] = Sequence();
+		return true;
+	}
+	if (index >= (int)mine.size()) mine.resize(index + 1);
+	mine[index] = *b;
+	return true;
 }
 
 bool KindColor(Kind k, bool light, float c[4])

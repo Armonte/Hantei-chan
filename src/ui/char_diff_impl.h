@@ -11,6 +11,7 @@
 // window. Included from main_frame.cpp.
 #include "../char_diff.h"
 #include "../app_log.h"
+#include "../paste_notice.h"
 
 namespace {
 // Loads the other side: a .txt stack, a .ha6 on its own, or (any character file) whatever File > Open would recognise.
@@ -76,6 +77,7 @@ void MainFrame::CharDiffClear()
 	d.other.clear(); d.otherChar.reset();
 	d.sideChar = nullptr; d.sideViewId = 0;   // an open side tab stays open (still a read-only copy)
 	d.result = chardiff::Result();
+	d.revertMsg.clear(); d.revertError = false;
 	d.syncPattern = d.syncFrame = d.sideSetPattern = d.sideSetFrame = -1;
 	chardiff::Marks().kinds = nullptr;
 	chardiff::Marks().mine = chardiff::Marks().other = nullptr;
@@ -156,6 +158,64 @@ void MainFrame::CharDiffRefresh()
 		d.result.changed, d.result.added, d.result.removed, d.result.framesDiffering, d.result.ms);
 	d.status = b;
 	d.statusError = false;
+}
+
+bool MainFrame::CharDiffRevert(int pattern, int frame, const chardiff::FieldDiff* field, std::string* msg)
+{
+	auto& d = m_diff;
+	auto fail = [&](const char* why) { if (msg) *msg = why; return false; };
+	if (!d.mine || !isLiveCharacter(d.mine) || !d.result.valid) return fail("no diff");
+	if (pattern < 0) return fail("no pattern");
+	CharacterInstance* ch = d.mine;
+	FrameData& fd = ch->frameData;
+	auto& undo = ch->undoManager;
+	if (undo.inTransaction()) return fail("finish the current editing gesture first");
+	CharDiffRefresh();   // revert against the current data (the side tab may have been edited)
+	if (!d.result.find(pattern)) return fail("this pattern is the same on both sides");
+	const Sequence* other = pattern < (int)d.other.size() ? &d.other[pattern] : nullptr;
+	const bool wholePattern = !field && frame < 0;
+	if (!wholePattern && (pattern >= fd.get_sequence_count() || pattern >= (int)fd.m_sequences.size())) return fail("the pattern is not in this file");
+	char label[128];
+	if (wholePattern) snprintf(label, sizeof label, TXT("Revert pattern %d"), pattern);
+	else if (!field) snprintf(label, sizeof label, TXT("Revert pattern %d frame %d"), pattern, frame);
+	else snprintf(label, sizeof label, TXT("Revert %s"), field->field.c_str());
+
+	undo.flush();
+	undo.noteFocus(pattern, std::max(frame, 0));
+	undo.beginTransaction(label);
+	bool ok;
+	Ha6ConvertReport conv;
+	if (wholePattern) {
+		fd.ensureSequenceCount((unsigned)pattern + 1);
+		if (!chardiff::PatternExists(other) && chardiff::PatternExists(fd.get_sequence(pattern))) fd.notes.archivePattern(pattern);
+		ok = chardiff::RevertPattern(fd.m_sequences, d.other, pattern);
+		// Same path as a pattern paste: data from another game is converted to this file's format.
+		if (ok && chardiff::PatternExists(&fd.m_sequences[pattern])) conv = fd.conformPasted(fd.m_sequences[pattern]);
+	} else if (!field) {
+		Sequence& seq = fd.m_sequences[pattern];
+		ok = chardiff::RevertFrame(seq, other, frame);
+		if (ok) conv = fd.conformPasted(seq.frames[frame]);
+	} else {
+		Sequence& seq = fd.m_sequences[pattern];
+		ok = chardiff::RevertField(seq, other, frame, field->area, field->field);
+		if (ok && field->area == chardiff::aHeader) conv = fd.conformPasted(seq);
+		else if (ok) conv = fd.conformPasted(seq.frames[frame]);
+	}
+	if (ok) { fd.mark_modified(pattern); markToolEdit(ch); }
+	undo.commitTransaction();
+	if (!ok) return fail(wholePattern ? "nothing to revert" : !field ? "the frame is missing on one side (revert the whole pattern), or is the same"
+		: "the field is no longer different");
+	if (CharacterView* mv = findViewById(d.mineViewId)) {
+		NavigateView(mv, pattern, std::max(frame, 0));
+		if (mv->getMainPane()) mv->getMainPane()->RegenerateNames();
+	}
+	CharDiffRefresh();
+	HC_LOG_INFO("character diff: {} ({})", label, ch->getName());
+	std::string s = std::string(label) + ". " + TXT("Undo restores it.");
+	const std::string notice = FormatConvertNotice(conv);
+	if (!notice.empty()) s += " " + notice;
+	if (msg) *msg = s;
+	return true;
 }
 
 std::string MainFrame::CharDiffSummary(int maxRows) const
@@ -349,6 +409,7 @@ void MainFrame::DrawCharDiffWindow()
 		}
 		rows.push_back(i);
 	}
+	int revertPattern = -1;   // a row's context menu asked for it (applied after the table: the revert changes the rows)
 	const float listH = std::max(ui::Px(120), ImGui::GetContentRegionAvail().y * 0.45f);
 	if (ImGui::BeginTable("##diffrows", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable,
 		ImVec2(0, listH))) {
@@ -373,12 +434,26 @@ void MainFrame::DrawCharDiffWindow()
 						if (mv->getMainPane()) mv->getMainPane()->RegenerateNames();
 					}
 				}
+				if (ImGui::BeginPopupContextItem("##revertpat")) {
+					if (ImGui::MenuItem(LBL("Revert pattern"))) revertPattern = p.pattern;
+					ImGui::EndPopup();
+				}
 				ImGui::PopID();
 				ImGui::TableNextColumn(); ImGui::TextUnformatted(nameOf(p).c_str());
 				ImGui::TableNextColumn(); ImGui::TextColored(DiffKindColor(p.kind), "%s", DiffKindLabel(p.kind));
 				ImGui::TableNextColumn(); ImGui::TextUnformatted(chardiff::Describe(p, DiffTr).c_str());
 			}
 		ImGui::EndTable();
+	}
+	auto revert = [&](int pattern, int frame, const chardiff::FieldDiff* field) {
+		std::string msg;
+		d.revertError = !CharDiffRevert(pattern, frame, field, &msg);
+		d.revertMsg = i18n::TrDetail(msg);
+	};
+	if (revertPattern >= 0) { revert(revertPattern, -1, nullptr); ImGui::End(); return; }
+	if (!d.revertMsg.empty()) {
+		if (d.revertError) ImGui::TextColored(DiffKindColor(chardiff::Kind::Removed), "%s", d.revertMsg.c_str());
+		else ImGui::TextDisabled("%s", d.revertMsg.c_str());
 	}
 
 	// ---- the selected pattern / frame -------------------------------------------------------------------------------
@@ -393,6 +468,26 @@ void MainFrame::DrawCharDiffWindow()
 	ImGui::TextColored(DiffKindColor(pd->kind), "%s", DiffKindLabel(pd->kind));
 	ImGui::SameLine();
 	ImGui::TextUnformatted(chardiff::Describe(*pd, DiffTr).c_str());
+	// Revert (issue #140): make this file's pattern / frame equal to the other side, as one undo step.
+	int revertKind = 0;   // 1 pattern, 2 frame, 3 field
+	chardiff::FieldDiff revertField;
+	if (ImGui::Button(LBL("Revert pattern"))) revertKind = 1;
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", pd->kind == chardiff::Kind::Added ? TXT("The pattern is only in this file: reverting empties the slot. Undo restores it.")
+			: TXT("Copies the other side's whole pattern (header, every frame, frame count) into this file. Undo restores it."));
+	ImGui::SameLine();
+	const bool frameBoth = a && b && curFrame < (int)a->frames.size() && curFrame < (int)b->frames.size();
+	bool frameDiffers = false;
+	for (const auto& f : pd->frames) if (f.frame == curFrame && (f.areas & ~chardiff::aFrameCount)) frameDiffers = true;
+	ImGui::BeginDisabled(!frameBoth || !frameDiffers);
+	char frameLbl[64];
+	snprintf(frameLbl, sizeof frameLbl, TXT("Revert frame %d"), curFrame);
+	if (ImGui::Button((std::string(frameLbl) + "###revertframe").c_str())) revertKind = 2;
+	ImGui::EndDisabled();
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("%s", !frameBoth ? TXT("This frame exists on one side only: revert the whole pattern to match the frame count.")
+			: !frameDiffers ? TXT("This frame is the same on both sides.")
+			: TXT("Copies the other side's frame (AF, AS, AT, EF, IF, boxes) over this one. Undo restores it."));
 	if (!pd->frames.empty()) {   // jump to a differing frame
 		ImGui::TextUnformatted(TXT("Frames:"));
 		for (const auto& f : pd->frames) {
@@ -417,27 +512,45 @@ void MainFrame::DrawCharDiffWindow()
 		}
 		fields.insert(fields.end(), ff.begin(), ff.end());
 	}
-	if (fields.empty()) { ImGui::TextDisabled("%s", TXT("This frame is the same on both sides.")); ImGui::End(); return; }
-	if (ImGui::BeginTable("##difffields", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable)) {
+	if (fields.empty()) {
+		ImGui::TextDisabled("%s", TXT("This frame is the same on both sides."));
+		if (revertKind == 1) revert(curPattern, -1, nullptr);
+		ImGui::End();
+		return;
+	}
+	if (ImGui::BeginTable("##difffields", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable)) {
 		ImGui::TableSetupScrollFreeze(0, 1);
 		ImGui::TableSetupColumn(TXT("Area"), ImGuiTableColumnFlags_WidthFixed, ui::Px(52));
 		ImGui::TableSetupColumn(TXT("Field"), ImGuiTableColumnFlags_WidthStretch, 1.4f);
 		ImGui::TableSetupColumn(TXT("This file"), ImGuiTableColumnFlags_WidthStretch, 1.0f);
 		ImGui::TableSetupColumn(TXT("Other"), ImGuiTableColumnFlags_WidthStretch, 1.0f);
+		ImGui::TableSetupColumn("##revert", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize(TXT("Revert field")).x + ImGui::GetStyle().FramePadding.x * 2);
 		ImGui::TableHeadersRow();
-		for (const auto& f : fields) {
+		for (size_t i = 0; i < fields.size(); i++) {
+			const auto& f = fields[i];
 			ImGui::TableNextRow();
 			ImGui::TableNextColumn(); ImGui::TextDisabled("%s", chardiff::AreaNames(f.area, DiffTr).c_str());
 			ImGui::TableNextColumn(); ImGui::TextUnformatted(f.field.c_str());
 			ImGui::TableNextColumn(); ImGui::TextColored(DiffKindColor(chardiff::Kind::Changed), "%s", f.mine.c_str());
 			ImGui::TableNextColumn(); ImGui::TextUnformatted(f.other.c_str());
+			ImGui::TableNextColumn();
+			// A frame field needs the frame on both sides (the "frame" presence row is reverted with the pattern).
+			const bool can = f.area == chardiff::aHeader || (fa && fb);
+			if (can) {
+				ImGui::PushID((int)i);
+				if (ImGui::SmallButton(LBL("Revert field"))) { revertKind = 3; revertField = f; }
+				if (ImGui::IsItemHovered()) ImGui::SetTooltip(TXT("Set %s to the other side's value (%s)."), f.field.c_str(), f.other.c_str());
+				ImGui::PopID();
+			}
 		}
 		ImGui::EndTable();
 	}
+	if (revertKind) revert(curPattern, revertKind == 1 ? -1 : curFrame, revertKind == 3 ? &revertField : nullptr);
 	ImGui::End();
 }
 
 // --ui-script: diffwith <archive|folder|file> | diffrefresh | diffside | diffstatus | difffields <pattern> <frame> | diffonly on|off | diffclear
+//              | diffrevert pattern <p> | diffrevert frame <p> <f> | diffrevert field <p> <f> <name>
 bool MainFrame::CharDiffScriptCommand(const std::string& cmd, const std::string& arg, std::string* msg)
 {
 	auto& d = m_diff;
@@ -459,6 +572,32 @@ bool MainFrame::CharDiffScriptCommand(const std::string& cmd, const std::string&
 		snprintf(b, sizeof b, "mine=%d/%d side=%d/%d stale=%d ", mv ? mv->getState().pattern : -1, mv ? mv->getState().frame : -1,
 			sv ? sv->getState().pattern : -1, sv ? sv->getState().frame : -1, d.mine && d.mine->frameData.dataVersion != d.mineVersion ? 1 : 0);
 		if (msg) *msg = b + CharDiffSummary(0);
+		return true;
+	}
+	if (cmd == "diffrevert") {   // diffrevert pattern <p> | frame <p> <f> | field <p> <f> <field name as listed by difffields>
+		char what[16] = {};
+		int p = -1, f = 0, used = 0;
+		if (sscanf(arg.c_str(), "%15s %d %n", what, &p, &used) < 2) { if (msg) *msg = "FAILED usage: diffrevert pattern <p> | frame <p> <f> | field <p> <f> <name>"; return true; }
+		std::string m;
+		bool ok;
+		const std::string kind = what;
+		if (kind == "pattern") ok = CharDiffRevert(p, -1, nullptr, &m);
+		else {
+			int used2 = 0;
+			if (sscanf(arg.c_str() + used, "%d %n", &f, &used2) < 1) { if (msg) *msg = "FAILED no frame"; return true; }
+			if (kind == "frame") ok = CharDiffRevert(p, f, nullptr, &m);
+			else {
+				const std::string name = arg.substr((size_t)(used + used2));
+				chardiff::FieldDiff fdiff;
+				fdiff.field = name;
+				fdiff.area = chardiff::aAF;   // any frame area: RevertField walks the whole frame
+				for (const auto& r : chardiff::HeaderFields(d.mine && p >= 0 && p < (int)d.mine->frameData.m_sequences.size() ? &d.mine->frameData.m_sequences[p] : nullptr,
+						p >= 0 && p < (int)d.other.size() ? &d.other[p] : nullptr))
+					if (r.field == name) fdiff.area = chardiff::aHeader;
+				ok = CharDiffRevert(p, f, &fdiff, &m);
+			}
+		}
+		if (msg) *msg = (ok ? "" : "FAILED ") + m + "\n" + CharDiffSummary(25);
 		return true;
 	}
 	if (cmd == "difffields") {
