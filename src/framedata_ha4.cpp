@@ -195,8 +195,7 @@ static AxisMove DecodeAxis(int clear, int add, int speed, int accel, bool yAxis)
 	return m;
 }
 
-// AT +0x3B proration: 0 in MBAC = no proration (HA6 ATHS absent = 100). V-data.
-static int DecodeCorrection(int v) { return v == 0 ? 100 : v; }
+// AT +0x3B proration: raw byte, same as HA6 ATHS (0 = no proration; MBAACC skips correction when ATHS is 0). V-data.
 
 // ---------------------------------------------------------------------------
 // Load
@@ -268,7 +267,7 @@ static void DecodeFrame(Frame &F, const Ha4FrameRaw &R)
 		T.addedEffect = a[0x38];
 		T.hitgrab = a[0x39] != 0;
 		T.hitStop = a[0x3A];
-		T.correction = DecodeCorrection(a[0x3B]);
+		T.correction = a[0x3B];
 		T.correction_type = a[0x3C];
 		T.otherFlags = rdu32(a + 0x40);
 		T.damage = rd16(a + 0x48);
@@ -575,8 +574,8 @@ static bool EncodeFrame(const Frame &F, PatternTables &T, uint8_t out[216], Ctx 
 		a[0x38] = u8c(A.addedEffect);
 		if (!(raw && R.hadAT && (R.at[0x39] != 0) == (A.hitgrab != 0))) a[0x39] = A.hitgrab ? 1 : 0;
 		a[0x3A] = u8c(A.hitStop);
-		if (!(raw && R.hadAT && DecodeCorrection(R.at[0x3B]) == A.correction))
-			a[0x3B] = u8c(A.correction == 100 ? 0 : A.correction);
+		if (!(raw && R.hadAT && R.at[0x3B] == A.correction))
+			a[0x3B] = u8c(A.correction);
 		a[0x3C] = u8c(A.correction_type);
 		wr32(a + 0x40, A.otherFlags);
 		wr16(a + 0x48, A.damage);

@@ -141,6 +141,20 @@ bool IsEmptySlot(FrameData& fd, int pattern)
 	return seq && seq->frames.empty() && seq->name.empty() && seq->codeName.empty();
 }
 
+int ClearPatterns(FrameData& fd, const std::vector<int>& patterns)
+{
+	int cleared = 0;
+	for (int p : patterns) {
+		Sequence* seq = fd.get_sequence(p);
+		if (!seq) continue;
+		fd.notes.archivePattern(p);
+		*seq = Sequence{};
+		fd.mark_modified(p);
+		++cleared;
+	}
+	return cleared;
+}
+
 std::vector<int> PlanSlots(FrameData& fd, int count, int start, Placement how,
                            const std::vector<int>& sourceIds)
 {

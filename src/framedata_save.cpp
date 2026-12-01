@@ -340,7 +340,7 @@ void WriteAT(std::ostream &file, const Frame_AT *at, bool usedATV2)
 		file.write("ATGD", 4);
 		file.write(VAL(at->guard_flags), 4);
 	}
-	if(at->correction != 100){
+	if(at->correction){
 		file.write("ATHS", 4);
 		file.write(VAL(at->correction), 4);
 	}
@@ -954,7 +954,7 @@ void WriteATUni(UniW &w, const Frame_AT &at, const Ha6FrameEnc &enc, bool usedAT
 	if (at.hitgrab || has("ATNG")) w.tagi("ATNG", at.hitgrab);
 	if (at.hitStop || has("ATSP")) w.tagi("ATSP", at.hitStop);
 	if (at.addHitStun || has("ATSA")) w.tagi("ATSA", at.addHitStun);
-	if (at.correction != 100 || has("ATHS")) w.tagi("ATHS", at.correction);
+	if (at.correction || has("ATHS")) w.tagi("ATHS", at.correction);
 	if (at.atrf || has("ATRF")) w.tagi("ATRF", at.atrf);
 	if (at.correction_type || has("ATHT")) w.tagi("ATHT", at.correction_type);
 	if (at.starterCorrection || has("ATSH")) w.tagi("ATSH", at.starterCorrection);

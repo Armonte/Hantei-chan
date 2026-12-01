@@ -462,7 +462,7 @@ void MainFrame::drawPatternManagerWindow()
 	if (ImGui::BeginPopupModal(LBL("Clear patterns?"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
 		ImGui::Text(TXT("Empty %zu pattern slot(s)? (Undo restores them.)"), w.selection.size());
 		if (ImGui::Button(LBL("Clear"))) {
-			for (int p : w.selection) { fd.notes.archivePattern(p); *fd.get_sequence(p) = Sequence{}; fd.mark_modified(p); }
+			patrefs::ClearPatterns(fd, w.selection);
 			markToolEdit(character);
 			w.refsFor = -1;
 			w.status = TwFmt(TXT("Cleared %zu pattern(s)."), w.selection.size());

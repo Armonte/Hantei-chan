@@ -15,6 +15,7 @@
 #include "fpanim_play.h"
 #include "paste_notice.h"
 #include "char_diff.h"
+#include "app_log.h"
 #include "command_followups.h"
 
 MainPane::MainPane(Render* render, FrameData *framedata, FrameState &fs) : DrawWindow(render, framedata, fs),
@@ -94,6 +95,23 @@ void MainPane::Draw()
 	im::Begin(windowName("Left Pane").c_str(),0);
 	if(frameData->m_loaded)
 	{
+		// A reference clicked in the References popup last frame (#142).
+		if(pendingJumpPattern >= 0)
+		{
+			const int count = frameData->get_sequence_count();
+			if(pendingJumpPattern < count)
+			{
+				currState.animating = false;
+				currState.pattern = pendingJumpPattern;
+				const Sequence* target = frameData->get_sequence(pendingJumpPattern);
+				const int frames = target ? (int)target->frames.size() : 0;
+				currState.frame = std::clamp(pendingJumpFrame, 0, std::max(0, frames - 1));
+				currState.currentTick = frames > 0 ? CalculateTickFromFrame(frameData, currState.pattern, currState.frame) : 0;
+				currState.activeSpawns.clear();
+			}
+			pendingJumpPattern = -1;
+		}
+
 		// Count and display modified patterns
 		int modifiedCount = 0;
 		for(int i = 0; i < frameData->get_sequence_count(); i++)
@@ -240,6 +258,85 @@ void MainPane::Draw()
 					frameData->mark_modified(currState.pattern); markModified();
 					decoratedNames[currState.pattern] = frameData->GetDecoratedName(currState.pattern);
 					nframes = seq->frames.size() - 1;
+				}
+				// Clear pattern (#141): the slot stays (ids never shift) and ends
+				// up exactly like pasting a never-used pattern.
+				const bool slotEmpty = patrefs::IsEmptySlot(*frameData, currState.pattern);
+				if (gSettings.compactUi) i18n::SameLineFit(i18n::ButtonWidth(LBL("Clear pattern")));
+				else im::SameLine(0,20.f);
+				im::BeginDisabled(slotEmpty);
+				if (button(LBL("Clear pattern"))) {
+					clearTarget = currState.pattern;
+					clearRefCount = patrefs::Find(*frameData, clearTarget).size();
+					im::OpenPopup(LBL("Clear pattern?"));
+				}
+				im::EndDisabled();
+				if (im::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+					im::SetTooltip("%s", slotEmpty ? TXT("This pattern slot is already empty.")
+						: TXT("Empty this pattern: its frames, name, code name and flags are removed.\nThe slot and its id stay, so no other pattern moves. Undo restores it."));
+				if (im::BeginPopupModal(LBL("Clear pattern?"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+					im::Text(TXT("Empty pattern %d? (Undo restores it.)"), clearTarget);
+					if (clearRefCount > 0)
+						im::TextColored(ImVec4(1.0f, 0.7f, 0.0f, 1.0f), TXT("%zu reference(s) to this pattern stay as they are."), clearRefCount);
+					if (button(LBL("Clear"))) {
+						patrefs::ClearPatterns(*frameData, {clearTarget});
+						markModified();
+						HC_LOG_INFO("Cleared pattern {}", clearTarget);
+						RegenerateNames();
+						if (clearTarget == currState.pattern) {
+							nframes = -1;
+							currState.frame = 0;
+							currState.currentTick = 0;
+							currState.animating = false;
+							currState.activeSpawns.clear();
+						}
+						currState.forceSpawnTreeRebuild = true;
+						im::CloseCurrentPopup();
+					}
+					im::SameLine();
+					if (button(LBL("Cancel"))) im::CloseCurrentPopup();
+					im::EndPopup();
+				}
+				// References (#142): the Pattern manager's reference list for this pattern.
+				if (gSettings.compactUi) i18n::SameLineFit(i18n::ButtonWidth(LBL("References##patternRefs")));
+				else im::SameLine(0,20.f);
+				if (button(LBL("References##patternRefs"))) {
+					patRefsFor = -1; // rescan on open
+					im::OpenPopup("##patternRefsPopup");
+				}
+				if (im::IsItemHovered())
+					im::SetTooltip("%s", TXT("Patterns and frames that jump to, spawn or queue this pattern\n(the same list as Windows > Pattern manager). Click one to go to it."));
+				if (im::BeginPopup("##patternRefsPopup")) {
+					if (patRefsFor < 0 || patRefsVersion != frameData->dataVersion) {
+						if (patRefsFor < 0) patRefsFor = currState.pattern;
+						patRefs = patrefs::Find(*frameData, patRefsFor);
+						patRefsVersion = frameData->dataVersion;
+					}
+					im::Text(TXT("%zu reference(s) to pattern %d"), patRefs.size(), patRefsFor);
+					im::SameLine();
+					if (im::SmallButton(LBL("Refresh"))) patRefsVersion = 0;
+					if (patRefs.empty()) im::TextDisabled("%s", TXT("No pattern references this one."));
+					else {
+						const float rows = (float)std::min<size_t>(patRefs.size(), 16);
+						if (im::BeginChild("##patternRefsList", ImVec2(ui::Em(28.f), rows * im::GetTextLineHeightWithSpacing() + im::GetStyle().WindowPadding.y * 2), ImGuiChildFlags_Borders)) {
+							ImGuiListClipper clip;
+							clip.Begin((int)patRefs.size());
+							while (clip.Step()) {
+								for (int i = clip.DisplayStart; i < clip.DisplayEnd; ++i) {
+									const patrefs::Ref& r = patRefs[i];
+									im::PushID(i);
+									const bool here = r.pattern == currState.pattern && r.frame == currState.frame;
+									if (im::Selectable(patrefs::Describe(r).c_str(), here, ImGuiSelectableFlags_NoAutoClosePopups)) {
+										pendingJumpPattern = r.pattern;
+										pendingJumpFrame = r.frame;
+									}
+									im::PopID();
+								}
+							}
+						}
+						im::EndChild();
+					}
+					im::EndPopup();
 				}
 			};
 			if(nframes >= 0)

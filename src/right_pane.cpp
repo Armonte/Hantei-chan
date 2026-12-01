@@ -68,7 +68,7 @@ void RightPane::Draw()
 						frameData->mark_modified(currState.pattern);markModified();
 					}};
 					auto reset = [&]() {if(ImGui::Button(LBL("Reset AT"))) {
-						frame.AT=Frame_AT{};frame.AT.correction=100;
+						frame.AT=Frame_AT{};
 						frameData->mark_modified(currState.pattern);markModified();
 					} if(ImGui::IsItemHovered()) ImGui::SetTooltip(TXT("Reset every attack field to its default."));};
 					copy();ImGui::SameLine();

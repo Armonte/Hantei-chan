@@ -244,6 +244,7 @@ inline void AtDisplay(Frame_AT *at, FrameData *frameData = nullptr, int patternI
 	if(gSettings.compactUi && !uniFormat) {
 		if(ui::BeginInspectorTable("##at_proration_compact",2)) {
 			im::TableNextColumn();if(ui::InlineInt("Correction %",&at->correction,ui::Em(4))) markModified();
+			if(im::IsItemHovered()) im::SetTooltip("%s", TXT("0 = no correction (default). The game skips proration when this is 0."));
 			im::TableNextColumn();ui::RowLabel("Type");im::SameLine();im::SetNextItemWidth(ui::Em(7));
 			if(i18n::Combo("##correction",&at->correction_type,"Normal\0Multiplicative\0Subtractive\0")) markModified();
 			im::EndTable();
@@ -252,6 +253,7 @@ inline void AtDisplay(Frame_AT *at, FrameData *frameData = nullptr, int patternI
 		if(im::InputInt(ui::FormRow(LBL("Correction %")), &at->correction, 0, 0)) {
 			markModified();
 		}
+		if(im::IsItemHovered()) im::SetTooltip("%s", TXT("0 = no correction (default). The game skips proration when this is 0."));
 		if(i18n::Combo(ui::FormRow(LBL("Type##Correction")), &at->correction_type, "Normal\0Multiplicative\0Subtractive\0")) {
 			markModified();
 		}
