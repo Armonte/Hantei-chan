@@ -480,10 +480,11 @@ void MainFrame::drawPatternManagerWindow()
 		const int target = w.selection.front();
 		const bool refresh = ImGui::SmallButton(LBL("Refresh"));
 		ImGui::SameLine();
-		if (refresh || w.refsFor != target || w.refsVersion != fd.dataVersion) {
+		if (refresh || w.refsFor != target || w.refsVersion != fd.dataVersion || w.refsCmdVersion != fd.m_commandsVersion) {
 			w.refs = patrefs::Find(fd, target);
 			w.refsFor = target;
 			w.refsVersion = fd.dataVersion;
+			w.refsCmdVersion = fd.m_commandsVersion;
 		}
 		ImGui::Text(TXT("%zu reference(s) to pattern %d"), w.refs.size(), target);
 		if (ImGui::BeginChild("##refs", ImVec2(0, 0), ImGuiChildFlags_Borders)) {

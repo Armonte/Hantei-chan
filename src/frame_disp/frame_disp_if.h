@@ -145,19 +145,44 @@ inline void IfDisplay(std::vector<Frame_IF> *ifList_, Frame_IF *singleClipboard 
 		}
 	};
 
-	// Helper lambda to show command IDs with names
-	auto ShowCommandField = [&](const char* label, int* value, const char* tooltip = nullptr) {
-		if(im::InputInt(Row(label, tooltip ? markW() : 0.f, true), value, 0, 0)) markModified();
-		ShowTooltipMarker(tooltip);
-		if(frameData) {
-			Command* cmd = frameData->get_command(*value);
-			if(cmd) {
-				im::SameLine();
-				if(!cmd->comment.empty())
-					im::TextDisabled("[%s - %s]", cmd->input.c_str(), cmd->comment.c_str());
-				else
-					im::TextDisabled("[%s]", cmd->input.c_str());
+	// Command ID field (IF 11/31/35): the command's input and comment from the loaded _c.txt, a picker listing the
+	// commands with their patterns, and (IF 11/35) a button that follows to the pattern the command queues (#143).
+	// `follow`: 0 input check only (IF 31), 1 queues the command's pattern, 2 IF 11 whose frame field overrides it.
+	const bool useCommands = frameData && !frameData->m_commands.empty() && cmdrefs::GameUsesCommandFile(frameData->game());
+	auto ShowCommandField = [&](const char* label, int* value, const char* tooltip = nullptr, int follow = 0) {
+		const float buttons = useCommands ? im::GetFrameHeight() * (follow ? 2.f : 1.f) + 4.f : 0.f;
+		if(im::InputInt(Row(label, buttons + (tooltip ? markW() : 0.f), true), value, 0, 0)) markModified();
+		if(!useCommands) { ShowTooltipMarker(tooltip); return; }
+		if(CommandPickerButton(label, value, frameData)) markModified();
+		const Command* cmd = cmdrefs::FindCommand(frameData->m_commands, *value);
+		if(follow) {
+			const int target = cmd ? cmd->pattern : -1;
+			const bool valid = target >= 0 && target < frameData->get_sequence_count() && CurrentPatternNavigateHook().go;
+			im::PushID(label);
+			im::SameLine(0, 2.f);
+			im::BeginDisabled(!valid);
+			if(im::ArrowButton("##follow", ImGuiDir_Right) && valid) CurrentPatternNavigateHook().go(target);
+			im::EndDisabled();
+			if(im::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+				if(valid) {
+					std::string tip = std::string(TXT("Go to the command's pattern: ")) + frameData->GetDecoratedName(target);
+					if(follow == 2) tip += std::string("\n") + TXT("Not queued: \"Frame to transition to\" is set, so a match jumps to that frame of this pattern instead");
+					Tooltip(tip.c_str());
+				} else {
+					Tooltip(TXT("No pattern: the command ID is not in the loaded command file"));
+				}
 			}
+			im::PopID();
+		}
+		ShowTooltipMarker(tooltip);
+		if(cmd) {
+			im::SameLine();
+			if(!cmd->comment.empty())
+				im::TextDisabled("[%s - %s] -> %d", cmd->input.c_str(), cmd->comment.c_str(), cmd->pattern);
+			else
+				im::TextDisabled("[%s] -> %d", cmd->input.c_str(), cmd->pattern);
+		} else if(*value != 0) {
+			im::SameLine(); im::TextDisabled("%s", TXT("[not in command file]"));
 		}
 	};
 
@@ -395,7 +420,7 @@ inline void IfDisplay(std::vector<Frame_IF> *ifList_, Frame_IF *singleClipboard 
 
 			case 11: // Additional command input check
 			{
-				ShowCommandField("Command ID", &p[0], "From _c.txt file, column 1");
+				ShowCommandField("Command ID", &p[0], "From _c.txt file, column 1", p[2] == 0 ? 1 : 2);
 
 				const char* const cond11When[] = {
 					"0: Always",
@@ -415,8 +440,8 @@ inline void IfDisplay(std::vector<Frame_IF> *ifList_, Frame_IF *singleClipboard 
 				};
 				if(ComboManual("Opponent state", &p[3], cond11State, IM_ARRAYSIZE(cond11State))) markModified();
 
-				if(im::DragInt(Row("Priority", markW()), &p[8])) markModified(); im::SameLine();
-				im::TextDisabled("(?)"); if(im::IsItemHovered()) Tooltip("0-5000: priority = 5000 - value\n10000+: priority = value - 10000");
+				if(im::DragInt(Row("Priority", markW()), &p[7])) markModified(); im::SameLine();
+				im::TextDisabled("(?)"); if(im::IsItemHovered()) Tooltip("Parameter 8 (p[7]; MBAACC reads it for IF 11/35, MBAA.exe 0x468D40)\n0: priority 5000\n1-9999: priority = 5000 - value\n10000+: priority = value - 10000");
 				break;
 			}
 
@@ -460,13 +485,13 @@ inline void IfDisplay(std::vector<Frame_IF> *ifList_, Frame_IF *singleClipboard 
 					}
 				}
 
-				ShowCommandField("Command ID 1", &p[1], "From _c.txt file, column 1");
-				ShowCommandField("Command ID 2", &p[2], nullptr);
-				ShowCommandField("Command ID 3", &p[3], nullptr);
-				ShowCommandField("Command ID 4", &p[4], nullptr);
+				ShowCommandField("Command ID 1", &p[1], "From _c.txt file, column 1", 1);
+				ShowCommandField("Command ID 2", &p[2], nullptr, 1);
+				ShowCommandField("Command ID 3", &p[3], nullptr, 1);
+				ShowCommandField("Command ID 4", &p[4], nullptr, 1);
 
-				if(im::DragInt(Row("Priority", markW()), &p[8])) markModified(); im::SameLine();
-				im::TextDisabled("(?)"); if(im::IsItemHovered()) Tooltip("0-5000: priority = 5000 - value\n10000+: priority = value - 10000");
+				if(im::DragInt(Row("Priority", markW()), &p[7])) markModified(); im::SameLine();
+				im::TextDisabled("(?)"); if(im::IsItemHovered()) Tooltip("Parameter 8 (p[7]; MBAACC reads it for IF 11/35, MBAA.exe 0x468D40)\n0: priority 5000\n1-9999: priority = 5000 - value\n10000+: priority = value - 10000");
 				break;
 			}
 

@@ -101,7 +101,16 @@ void RightPane::Draw()
 			if (gSettings.compactUi) ImGui::PopStyleColor();
 			if(conditionsOpen)
 			{
+				// IF 11/35 command fields follow to the command's pattern (#143).
+				CurrentPatternNavigateHook().go = [this](int pattern) {
+					currState.animating = false;
+					currState.pattern = pattern;
+					currState.frame = 0;
+					currState.currentTick = 0;
+					currState.activeSpawns.clear();
+				};
 				IfDisplay(&frame.IF, &currState.copied->ifSingle, frameData, currState.pattern, [this]() { markModified(); }, &currState.copied->ifGroup);
+				CurrentPatternNavigateHook().go = nullptr;
 				ImGui::TreePop();
 				ImGui::Separator();
 			}

@@ -444,6 +444,7 @@ private:
 		std::vector<patrefs::Ref> refs;
 		int refsFor = -1;
 		uint64_t refsVersion = 0;
+		uint64_t refsCmdVersion = 0;   // FrameData::m_commandsVersion (IF 11/35 command follow-ups)
 	} m_patMgr;
 	void drawPatternManagerWindow();
     struct StateTransferWindow {

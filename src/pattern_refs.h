@@ -4,7 +4,10 @@
 // Pattern references and pattern moves/copies with reference remapping
 // (issues #44, #42). A reference is any field that names another pattern:
 // the AF end jump, spawn effects (absolute EF1/1000/11, relative EF101/111)
-// and the condition fields that queue a pattern. Each rule knows its encoding
+// and the condition fields that queue a pattern. Find() also reports command
+// follow-ups (issue #143): an IF 11 / IF 35 command check queues the pattern of
+// the command it names in the loaded command file (_c.txt). Those are found
+// through the command table, so Remap/MovePatterns never rewrite them. Each rule knows its encoding
 // (absolute, owner-relative, 10000+N), so moving patterns can rewrite callers.
 #include <map>
 #include <string>
@@ -14,7 +17,7 @@
 
 namespace patrefs {
 
-enum class Kind { AFJump, Effect, Condition };
+enum class Kind { AFJump, Effect, Condition, Command };
 
 struct Ref {
 	int pattern = -1;   // pattern holding the reference
@@ -22,6 +25,7 @@ struct Ref {
 	Kind kind = Kind::AFJump;
 	int index = -1;     // EF/IF index in the frame
 	int target = -1;    // referenced pattern (absolute)
+	int command = 0;    // Kind::Command: the command ID that leads to `target`
 	const char* label = "";
 };
 
