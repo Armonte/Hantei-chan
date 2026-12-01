@@ -55,7 +55,7 @@ static bool KeepRareTag(unsigned int *&data, const unsigned int *buf, uint8_t bl
 
 unsigned int *fd_frame_AT_load(unsigned int *data, const unsigned int *data_end, Frame_AT *AT, TempInfo *info, Ha6FrameEnc *enc)
 {
-	AT->correction = 100;
+	AT->correction = 0; // ATHS absent: MBAACC zero-fills the AT block, and 0 = no correction
 	AT->damageProration = 100; // Default: no proration
 	AT->minDamage = 0;
 	AT->addHitStun = 0;
