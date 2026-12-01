@@ -523,3 +523,4 @@
 {"UNI2 game folder", "UNI2 ゲームフォルダー"},
 {"After a save of a UNI2 / MBTL file, reload it in the running game through fpan-im: data/chrNNN files reload that character, shared files (script/*.txt, data/_combase, VectorTable, BattleInfo, BoundEff) reload the shared battle scripts, and the system effects (data/effect.ha6 / .cg / .txt, sys_effect.pat) reload in place. The same switch as the Script panel's.", "UNI2 / MBTL のファイルを保存した後、fpan-im 経由で実行中のゲームに再読み込みします。data/chrNNN のファイルはそのキャラを、共有ファイル（script/*.txt、data/_combase、VectorTable、BattleInfo、BoundEff）は共有対戦スクリプトを、システムエフェクト（data/effect.ha6 / .cg / .txt、sys_effect.pat）はその場で再読み込みします。スクリプトパネルと同じスイッチです。"},
 {"UNI2/MBTL: mod folder and hot reload", "UNI2/MBTL: MOD フォルダーとホットリロード"},
+{"These files are not in the character's folder, so the game's copies were loaded. Saving writes the edited file into the character's folder.", "これらのファイルはキャラのフォルダーにないため、ゲームのファイルを読み込みました。保存すると編集したファイルはキャラのフォルダーに書き込まれます。"},

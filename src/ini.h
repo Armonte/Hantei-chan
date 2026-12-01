@@ -93,6 +93,16 @@ bool LoadFromIni(FrameData *framedata, CG *cg, const std::string& iniPath, std::
 bool LoadStackLight(FrameData *framedata, CG *cg, const std::string& iniPath, const std::function<bool(const std::string &cgName, std::vector<uint8_t> &bytes)> &readCg = nullptr);
 bool LoadChrHA6FromIni(FrameData *framedata, CG *cg, const std::string& iniPath, std::string* outTopHA6Path = nullptr, Parts* parts = nullptr, std::string* outPATPath = nullptr);
 bool AddHA6ToTxt(const std::string& txtPath, const std::string& ha6Filename);
+
+// Issue #139: a file a character .txt names (a [DataFile] HA6, the [BmpcutFile] CG, the [PAniFile] PAT) that is missing from
+// the .txt's folder is taken from the game's own copy of the character instead, so a mod pack can leave out the files it does not
+// change. The resolver gets the .txt path and the name as written in it, and returns the path of a readable copy, or "" when
+// there is none. It is set by the editor (abrowser::ResolveStackFileFromGame); tools that link ini.cpp alone have none and a
+// missing file fails the load as before.
+using StackFileResolver = std::function<std::string(const std::string& iniPath, const std::string& fileName)>;
+void SetStackFileResolver(StackFileResolver resolver);
+// "name -> path" for every file the last LoadFromIni / LoadChrHA6FromIni on this thread took from the resolver.
+const std::vector<std::string>& LastStackFallbacks();
 void InitIni();
 
 #endif /* INI_H_GUARD */

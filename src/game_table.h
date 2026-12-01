@@ -45,6 +45,9 @@ const Install &InstallOf(Game g);
 bool ScanDone();
 // Runs on the browser worker: Steam libraryfolders.vdf + appmanifests, common paths, the remembered folder per game. Each candidate must DetectGame() as the row's game.
 void RescanInstalls();
+// Folders that may hold the game, best first, without waiting for RescanInstalls (the same places it looks: the remembered folder,
+// Steam libraries, common paths). Not checked: the caller runs DetectGame / its lookup on them. Any thread.
+std::vector<std::string> InstallCandidates(Game g);
 // Remembered folder (han2_settings.ini [browser] Dir_<id>).
 std::string RememberedDir(Game g);
 void RememberDir(Game g, const std::string &dir);
