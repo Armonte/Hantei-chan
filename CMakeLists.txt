@@ -759,6 +759,7 @@ if(MINGW)
 endif()
 add_test(NAME refs COMMAND refs_test)
 
+add_executable(ha6_notes_test tests/ha6_notes_test.cpp src/ha6_notes.cpp src/undo_manager.cpp src/pattern_refs.cpp
 	src/framedata.cpp src/framedata_load.cpp src/app_log.cpp src/framedata_save.cpp
 	src/framedata_ha4.cpp ${HAN2_MODEL_SOURCES} src/misc.cpp tinyalloc/tinyalloc.c)
 target_include_directories(ha6_notes_test PRIVATE "." "src" "third_party" "${CMAKE_BINARY_DIR}/generated")
