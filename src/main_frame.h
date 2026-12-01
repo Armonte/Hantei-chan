@@ -538,6 +538,8 @@ private:
 		int syncPattern = -1, syncFrame = -1, sideSetPattern = -1, sideSetFrame = -1;
 		std::string status;
 		bool statusError = false;
+		std::string revertMsg;                    // last revert (issue #140): what was done, or why not
+		bool revertError = false;
 		char sourceBuf[1024] = {};
 		char filter[64] = {};
 	} m_diff;
@@ -547,6 +549,9 @@ private:
 	void CharDiffRefresh();
 	bool CharDiffOpenSideBySide(std::string* msg);
 	void CharDiffClear();
+	// Revert (issue #140): copies the other side's pattern (field == null, frame < 0), frame (field == null) or one field
+	// row into the edited character as one undo step, then refreshes the diff.
+	bool CharDiffRevert(int pattern, int frame, const chardiff::FieldDiff* field, std::string* msg);
 	std::string CharDiffSummary(int maxRows) const;
 	void NavigateView(CharacterView* view, int pattern, int frame);
 public:

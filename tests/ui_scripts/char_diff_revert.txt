@@ -1,0 +1,19 @@
+# Character diff revert (issue #140), after char_diff_against_vanilla.txt's setup: the edited copy (char_diff_modify.txt)
+# against the packed Steam MBAACC 0002.p. Expected: changed 4 and 10, added 950. Reverting one field, then a frame, then
+# whole patterns (950 is emptied) leaves no difference; undo brings one back. Machine-specific paths.
+openany C:\Users\teo\AppData\Local\Temp\hantei_diff_mod\data\ryougi_0.txt
+wait 5
+diffwith C:\Program Files (x86)\Steam\steamapps\common\MELTY BLOOD Actress Again Current Code\0002.p
+difffields 10 0
+difffields 4 0
+diffrevert frame 4 0
+difffields 4 0
+diffrevert pattern 10
+diffrevert pattern 4
+diffrevert pattern 950
+waitms 600
+diffstatus
+undo
+waitms 600
+diffstatus
+quit
