@@ -1599,4 +1599,64 @@ std::string StageCharacterByName(const std::string &archiveOrFolder, const std::
 	return {};
 }
 
+// Issue #139 (SetStackFileResolver, ini.h). The game copy of a character is the same-named .txt in an installed Hantei6 game, found
+// the way the character diff finds the vanilla file (archives in the game's priority order, then loose files) and staged with its
+// whole stack into %TEMP%\hantei_fallback\<game>. A missing file is then taken from beside that .txt, by the same relative name.
+// Only a game whose .txt names the file is used, so e.g. effect.txt of another game is not taken for a file it does not list.
+std::string ResolveStackFileFromGame(const std::string &iniPath, const std::string &fileName)
+{
+	static std::mutex mu;
+	static std::map<std::string, std::vector<std::string>> cache;   // lower(iniPath) -> staged game .txt per candidate game, in order
+	std::lock_guard<std::mutex> lock(mu);
+	std::error_code ec;
+	const fs::path ini = P8(iniPath);
+	const std::string key = Lower(ini.lexically_normal().u8string());
+	auto it = cache.find(key);
+	if (it == cache.end()) {
+		std::vector<std::string> found;
+		const std::string txtName = BaseName(iniPath);
+		const fs::path ownDir = ini.parent_path();
+		std::set<std::string> tried;
+		for (const GameDef &g : Games()) {
+			if (g.family != Family::Hantei6Modern && g.family != Family::Hantei6) continue;
+			std::vector<std::string> dirs = InstallCandidates(g.id);
+			if (g.id == Game::UNI2) dirs.push_back(gSettings.sqGameDirUni2);
+			if (g.id == Game::MBTL) dirs.push_back(gSettings.sqGameDirMbtl);
+			for (const auto &d : dirs) {
+				if (d.empty() || !tried.insert(Lower(d)).second || !fs::is_directory(P8(d), ec)) continue;
+				std::string stem; for (char c : std::string(GameName(g.id))) stem += isalnum((unsigned char)c) ? c : '_';
+				const std::string stageRoot = (fs::temp_directory_path(ec) / "hantei_fallback" / P8(stem)).u8string();
+				std::string foundIn, err;
+				const std::string p = StageCharacterByName(d, txtName, stageRoot, &foundIn, &err);
+				if (p.empty() || fs::equivalent(P8(p).parent_path(), ownDir, ec)) continue;   // not there, or that is this very folder
+				HC_LOG_INFO("{}: game copy of the character for missing files: {} (from {})", iniPath, p, foundIn);
+				found.push_back(p);
+				break;
+			}
+		}
+		it = cache.emplace(key, std::move(found)).first;
+	}
+	auto slashes = [](std::string v) { for (auto &c : v) if (c == '\\') c = '/'; return v; };   // keeps "../BaseData.HA6" as written
+	const std::string want = Lower(slashes(fileName));
+	for (const auto &txt : it->second) {
+		char b[512];
+		bool listed = false;
+		// A palette is not in the .txt: <cg stem>.pal belongs to the CG the .txt names (CG::loadPupsPalettes).
+		auto check = [&](const char *sec, const char *k) {
+			GetPrivateProfileStringA(sec, k, "", b, sizeof b, txt.c_str());
+			if (!b[0]) return;
+			std::string n = Lower(slashes(b));
+			if (n == want) listed = true;
+			else if (!strcmp(sec, "BmpcutFile") && n.find_last_of('.') != std::string::npos && n.substr(0, n.find_last_of('.')) + ".pal" == want) listed = true;
+		};
+		for (int i = 0; i < 100 && !listed; i++) { char k[16]; snprintf(k, sizeof k, "File%02d", i); check("DataFile", k); snprintf(k, sizeof k, "File%03d", i); check("DataFile", k); }
+		check("DataFile", "File");
+		for (int i = 0; i < 8 && !listed; i++) { char k[16]; snprintf(k, sizeof k, "File%02d", i); check("BmpcutFile", k); check("PAniFile", k); }
+		if (!listed) continue;
+		fs::path p = (P8(txt).parent_path() / P8(slashes(fileName))).lexically_normal();
+		if (fs::is_regular_file(p, ec)) return p.make_preferred().u8string();
+	}
+	return {};
+}
+
 } // namespace abrowser

@@ -270,6 +270,31 @@ void InitIni()
 // (Han6_ParseProjectTxt: uni2.exe 0x4C3BA0 / MBTL.exe 0x4A5A50): FileNum N and
 // File%0*d with width 2, or 3 once N >= 100; without FileNum, a single
 // [DataFile] File= entry.
+namespace {
+StackFileResolver& Resolver() { static StackFileResolver r; return r; }
+thread_local std::vector<std::string> t_stackFallbacks;
+}
+
+void SetStackFileResolver(StackFileResolver resolver) { Resolver() = std::move(resolver); }
+const std::vector<std::string>& LastStackFallbacks() { return t_stackFallbacks; }
+
+// <folder>\<name>, or the resolver's copy when that file is missing (issue #139).
+static std::string StackFilePath(const std::string& folder, const std::string& iniPath, const std::string& name)
+{
+	std::string full = folder + "\\" + name;
+	if(name.empty() || !Resolver())
+		return full;
+	std::error_code ec;
+	if(std::filesystem::exists(std::filesystem::u8path(full), ec))
+		return full;
+	std::string alt = Resolver()(iniPath, name);
+	if(alt.empty())
+		return full;
+	HC_LOG_INFO("{}: {} is not in the character folder, loaded the game's copy {}", iniPath, name, alt);
+	t_stackFallbacks.push_back(name + " -> " + alt);
+	return alt;
+}
+
 static std::vector<std::string> ReadDataFileList(const std::string& iniPath)
 {
 	std::vector<std::string> names;
@@ -299,14 +324,26 @@ static std::vector<std::string> ReadDataFileList(const std::string& iniPath)
 static void LoadCgAndPat(CG *cg, const std::string& folder, const std::string& iniPath, Parts* parts, std::string* outPATPath)
 {
 	int cgNum = GetPrivateProfileIntA("BmpcutFile", "FileNum", 0, iniPath.c_str());
+	std::string stem, ownStem;   // palette set loaded / the character folder's own (differ when the palettes came from the game)
 	if(cgNum >= 1 && cg)
 	{
 		char cgFile[256]{};
 		GetPrivateProfileStringA("BmpcutFile", "File00", nullptr, cgFile, 256, iniPath.c_str());
 
-		std::string fullpath = folder + "\\" + cgFile;
-		auto extensionPos = fullpath.find_last_of(".");
-		auto stem = fullpath.substr(0, extensionPos);
+		std::string fullpath = StackFilePath(folder, iniPath, cgFile);
+		// Palettes: the character folder's own <cg>.pal set when it has one, else the set beside the CG (the game's, when the CG
+		// came from the game).
+		ownStem = folder + "\\" + cgFile;
+		ownStem = ownStem.substr(0, ownStem.find_last_of("."));
+		stem = ownStem;
+		std::error_code ec;
+		if(!std::filesystem::exists(std::filesystem::u8path(ownStem + ".pal"), ec) && Resolver())
+		{
+			// The game's palettes sit beside its CG (the resolver staged the whole stack): take them from there.
+			const std::string pal = StackFilePath(folder, iniPath, std::string(cgFile).substr(0, std::string(cgFile).find_last_of(".")) + ".pal");
+			if(pal != ownStem + ".pal")
+				stem = pal.substr(0, pal.size() - 4);
+		}
 		{ tlog::Scope _t("cg.load"); cg->load(fullpath.c_str()); }
 		// <cg>.pal is PUPS palette file 0; <cg>_p1.._p7.pal are files 1..7
 		// (CharaPalette_LoadPalAndPupsVariants, MBTL.exe 0x5934B0). A pattern's
@@ -323,19 +360,31 @@ static void LoadCgAndPat(CG *cg, const std::string& folder, const std::string& i
 
 		if(patFile[0] != '\0')
 		{
-			std::string fullpath = folder + "\\" + patFile;
+			std::string fullpath = StackFilePath(folder, iniPath, patFile);
 			bool _ok; { tlog::Scope _t("parts.load"); _ok = parts->Load(fullpath.c_str()); }
 			if(_ok)
 			{
+				// The save path is the character folder's file, also when the parts came from the game's copy.
 				if(outPATPath)
-					*outPATPath = fullpath;
+					*outPATPath = folder + "\\" + patFile;
 			}
 		}
 	}
+
+	// Palette edits save into the character folder, not over the game's copy. After the PAT: Parts::Load also loads the .pal
+	// beside the .pat (the game's copy when the PAT came from the game).
+	if(cg && stem != ownStem)
+		for(int bank = 0; bank < 8; bank++)   // CG::kPupsBanks
+		{
+			const std::string p = cg->palettePath(bank);
+			if(p.size() > stem.size() && p.compare(0, stem.size(), stem) == 0)
+				cg->setPalettePath(bank, ownStem + p.substr(stem.size()));
+		}
 }
 
 bool LoadFromIni(FrameData *framedata, CG *cg, const std::string& iniPath, std::string* outTopHA6Path, Parts* parts, std::string* outPATPath)
 {
+	t_stackFallbacks.clear();
 	std::vector<std::string> ha6Names = ReadDataFileList(iniPath);
 	if(ha6Names.empty())
 		return false;
@@ -364,7 +413,9 @@ bool LoadFromIni(FrameData *framedata, CG *cg, const std::string& iniPath, std::
 	// templates for slots the character also defines.
 	for(int i = 0; i < fileNum; i++)
 	{
-		std::string fullpath = folder + "\\" + ha6Names[i];
+		// The save target stays <folder>\\<name> (topHA6File) even when its bytes come from the game: saving writes the
+		// character folder's own file.
+		std::string fullpath = StackFilePath(folder, iniPath, ha6Names[i]);
 		const bool fallback = i > target;
 		bool _fl; { tlog::Scope _t("framedata.load"); _fl = framedata->load(fullpath.c_str(), i > 0, fallback); }
 		if(!_fl)
@@ -422,6 +473,7 @@ bool LoadChrHA6FromIni(FrameData *framedata, CG *cg, const std::string& iniPath,
 {
 	// Load only the project's own file (the save target above), e.g.
 	// chrNNN_7.ha6 for an MBTL variant project.
+	t_stackFallbacks.clear();
 	std::vector<std::string> ha6Names = ReadDataFileList(iniPath);
 	if(ha6Names.size() < 2)
 		return false;
@@ -431,7 +483,7 @@ bool LoadChrHA6FromIni(FrameData *framedata, CG *cg, const std::string& iniPath,
 
 	std::string folder = iniPath.substr(0, iniPath.find_last_of("\\/"));
 	std::string ha6fullpath = folder + "\\" + ha6Names[target];
-	if(!framedata->load(ha6fullpath.c_str(), 0))
+	if(!framedata->load(StackFilePath(folder, iniPath, ha6Names[target]).c_str(), 0))
 		return false;
 
 	if(outTopHA6Path)

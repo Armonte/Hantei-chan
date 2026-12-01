@@ -76,6 +76,8 @@ bool SwapRebuiltArchive(const std::string &archivePath, const std::string &rebui
 // Loads one character file of any family the editor reads, by content (as File > Open routes it). *fmt = what it was recognised as.
 bool LoadCharacterFile(CharacterInstance &ch, const std::string &path, std::string *fmt, std::string *err);
 std::string StageCharacterByName(const std::string &archiveOrFolder, const std::string &fileName, const std::string &stageRoot, std::string *foundIn, std::string *err);
+// Issue #139: the game's copy of a file a character .txt names but its folder lacks ('' = none). Registered with SetStackFileResolver (ini.h).
+std::string ResolveStackFileFromGame(const std::string &iniPath, const std::string &fileName);
 // ---- MBAACC game archives (archive_gamepack.cpp) --------------------------------------------------------------------------------------------------------
 // MBAA.exe reads a file from the mounted .p archives first and only falls back to the loose file when no archive holds it, so "unpack" writes every
 // file into the game folder and then moves 0000.p ... 0008.p into <game>\_packed_backup. dir "" = the MBAACC folder open in the browser / the found install.

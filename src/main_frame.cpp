@@ -70,6 +70,8 @@ MainFrame::MainFrame(ContextGl *context_):
 context(context_)
 {
 	LoadSettings();
+	// Files a character .txt names but its folder lacks load from the installed game's copy (issue #139).
+	SetStackFileResolver(abrowser::ResolveStackFileFromGame);
 	// Opt-in layouts first (they move defaults), then the user's key bindings (issue #9); unknown or stale
 	// entries are ignored.
 	shortcuts.registry().applyLayoutOptions(gSettings.jlFrameStep, gSettings.pageKeysStepStates);
@@ -363,6 +365,15 @@ CharacterInstance* MainFrame::findCharacterByPath(const std::string& path)
 void MainFrame::createViewForCharacter(CharacterInstance* character)
 {
 	if (!character) return;
+
+	// Issue #139: say which files came from the game because the character folder lacks them (once per load).
+	if (!character->stackFallbacks().empty() && !character->stackFallbacksShown) {
+		character->stackFallbacksShown = true;
+		std::string msg = TXT("These files are not in the character's folder, so the game's copies were loaded. "
+		                      "Saving writes the edited file into the character's folder.");
+		for (const auto& f : character->stackFallbacks()) msg += "\n  " + f;
+		requestErrorPopup("Notice", msg);
+	}
 
 	// Find the lowest available view number for this character
 	int viewNumber = 0;

@@ -167,6 +167,18 @@ std::vector<SteamApp> SteamApps()
 const Install &InstallOf(Game g) { static Install none; std::lock_guard<std::mutex> lk(g_mx); auto it = g_found.find(g); return it == g_found.end() ? none : it->second; }
 bool ScanDone() { std::lock_guard<std::mutex> lk(g_mx); return g_done; }
 
+std::vector<std::string> InstallCandidates(Game g)
+{
+	std::vector<std::string> out;
+	const GameDef *d = FindGame(g);
+	if (!d) return out;
+	out.push_back(RememberedDir(g));
+	for (auto &a : SteamApps()) for (auto *n : d->steamNames) if (Lower(a.name).find(Lower(n)) != std::string::npos) out.push_back(a.dir);
+	for (auto *c : d->commonPaths) out.push_back(c);
+	out.erase(std::remove(out.begin(), out.end(), std::string()), out.end());
+	return out;
+}
+
 void RescanInstalls()
 {
 	{ std::lock_guard<std::mutex> lk(g_mx); if (g_started) return; g_started = true; }

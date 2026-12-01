@@ -114,6 +114,10 @@ public:
 	const std::string& lastSaveError() const { return m_lastSaveError; }
 	// Set when the last save wrote the HA6 but not its notes side file (the save still succeeded).
 	const std::string& lastSaveWarning() const { return m_lastSaveWarning; }
+	// Issue #139: "name -> path" of the files the last .txt load took from the game because the character folder lacks them.
+	// stackFallbacksShown: the editor has told the user (once per load).
+	const std::vector<std::string>& stackFallbacks() const { return m_stackFallbacks; }
+	bool stackFallbacksShown = false;
 
 	// Render state (per-character)
 	int renderX = 0;
@@ -150,6 +154,7 @@ private:
 	std::string m_notesError;
 	std::string m_lastSaveError;
 	std::string m_lastSaveWarning;
+	std::vector<std::string> m_stackFallbacks;
 	bool m_patDocument = false;
 	std::vector<Sequence> m_patUndoDoc;              // empty pattern list the undo manager diffs in a PAT document
 	std::unique_ptr<PartsUndoChannel> m_patDocUndo;  // declared after undoManager: destroyed first

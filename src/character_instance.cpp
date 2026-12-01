@@ -59,7 +59,10 @@ bool CharacterInstance::loadFromTxt(const std::string& txtPath)
 	// Use existing LoadFromIni function, now with .pat support
 	// LoadFromIni will load all files and set m_topHA6Path to File01 (character-specific)
 	// for uni2/mbtl/dbfci/unist characters, or File00 for single-file characters
-	if (!LoadFromIni(&frameData, &cg, txtPath, &m_topHA6Path, &parts, &m_patPath)) {
+	const bool loaded = LoadFromIni(&frameData, &cg, txtPath, &m_topHA6Path, &parts, &m_patPath);
+	m_stackFallbacks = LastStackFallbacks();
+	stackFallbacksShown = false;
+	if (!loaded) {
 		return false;
 	}
 
@@ -113,7 +116,10 @@ bool CharacterInstance::loadChrHA6FromTxt(const std::string& txtPath)
 	m_txtPath = txtPath;
 
 	// Use LoadChrHA6FromIni to load only File01 (character .ha6)
-	if (!LoadChrHA6FromIni(&frameData, &cg, txtPath, &m_topHA6Path, &parts, &m_patPath)) {
+	const bool loaded = LoadChrHA6FromIni(&frameData, &cg, txtPath, &m_topHA6Path, &parts, &m_patPath);
+	m_stackFallbacks = LastStackFallbacks();
+	stackFallbacksShown = false;
+	if (!loaded) {
 		return false;
 	}
 
