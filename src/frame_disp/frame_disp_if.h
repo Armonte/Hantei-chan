@@ -441,7 +441,7 @@ inline void IfDisplay(std::vector<Frame_IF> *ifList_, Frame_IF *singleClipboard 
 				if(ComboManual("Opponent state", &p[3], cond11State, IM_ARRAYSIZE(cond11State))) markModified();
 
 				if(im::DragInt(Row("Priority", markW()), &p[7])) markModified(); im::SameLine();
-				im::TextDisabled("(?)"); if(im::IsItemHovered()) Tooltip("Parameter 8 (p[7]; MBAA Cond_TryCommandFollowup reads it for IF 11/35)\n0: priority 5000\n1-9999: priority = 5000 - value\n10000+: priority = value - 10000");
+				im::TextDisabled("(?)"); if(im::IsItemHovered()) Tooltip("Parameter 8 (p[7]; MBAACC reads it for IF 11/35, MBAA.exe 0x468D40)\n0: priority 5000\n1-9999: priority = 5000 - value\n10000+: priority = value - 10000");
 				break;
 			}
 
@@ -491,7 +491,7 @@ inline void IfDisplay(std::vector<Frame_IF> *ifList_, Frame_IF *singleClipboard 
 				ShowCommandField("Command ID 4", &p[4], nullptr, 1);
 
 				if(im::DragInt(Row("Priority", markW()), &p[7])) markModified(); im::SameLine();
-				im::TextDisabled("(?)"); if(im::IsItemHovered()) Tooltip("Parameter 8 (p[7]; MBAA Cond_TryCommandFollowup reads it for IF 11/35)\n0: priority 5000\n1-9999: priority = 5000 - value\n10000+: priority = value - 10000");
+				im::TextDisabled("(?)"); if(im::IsItemHovered()) Tooltip("Parameter 8 (p[7]; MBAACC reads it for IF 11/35, MBAA.exe 0x468D40)\n0: priority 5000\n1-9999: priority = 5000 - value\n10000+: priority = value - 10000");
 				break;
 			}
 
