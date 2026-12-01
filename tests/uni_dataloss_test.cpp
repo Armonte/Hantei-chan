@@ -51,7 +51,6 @@ static Sequence Uni2Pattern(int frames)
 		f.AF.duration = 3;
 		f.AF.layers = {L(-1), L(10 + i), L(-1), L(-1), L(50)};
 		f.AF.frameId = 7;
-		f.AT.correction = 100;
 		s.frames.push_back(f);
 	}
 	return s;
@@ -64,7 +63,6 @@ static Sequence MbaaccPattern()
 	Frame f;
 	f.AF.duration = 4;
 	f.AF.layers = {L(3)};
-	f.AT.correction = 100;
 	f.AT.red_damage = 120; f.AT.guard_damage = 5; f.AT.breakTime = 30; f.AT.extraGravity = 1.5f;
 	f.hitboxes[25] = Hitbox{{0, 0, 10, 10}};
 	s.frames.push_back(f);
