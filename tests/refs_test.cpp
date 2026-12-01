@@ -150,6 +150,38 @@ static void PatternRefs()
 	CHECK(og[0] == 7 && og[1] == -1);
 }
 
+// Clear pattern (#141): the slot stays, ids do not shift, references to it are
+// kept, and the file saves exactly as if the slot had never been used.
+static void ClearPattern()
+{
+	FrameData fd, fresh;
+	fd.initEmpty(4);
+	fresh.initEmpty(4);
+	for (FrameData* d : {&fd, &fresh}) {
+		Sequence* s = d->get_sequence(0);
+		s->name = "caller"; s->frames.resize(1); s->frames[0].AF.aniType = 0; s->frames[0].AF.jump = 2;
+	}
+	Sequence* t = fd.get_sequence(2);
+	t->name = "target"; t->codeName = "tgt"; t->psts = 3; t->level = 1; t->flag = 4;
+	t->frames.resize(2);
+	fd.notes.set("p2", "note on the cleared pattern");
+	const int before = fd.get_sequence_count();
+	CHECK(patrefs::ClearPatterns(fd, {2, 99}) == 1);
+	CHECK(fd.get_sequence_count() == before);
+	CHECK(patrefs::IsEmptySlot(fd, 2));
+	CHECK(fd.get_sequence(2)->modified);
+	CHECK(fd.get_sequence(2)->psts == 0 && fd.get_sequence(2)->flag == 0);
+	CHECK(fd.notes.get("p2") == nullptr);
+	CHECK(patrefs::Find(fd, 2).size() == 1);              // pattern 0 still jumps to 2
+	CHECK(fd.get_sequence(0)->name == "caller");
+	const std::string a = "refs_test_c1.tmp", b = "refs_test_c2.tmp";
+	CHECK(fd.save(a.c_str()));
+	CHECK(fresh.save(b.c_str()));
+	CHECK(ReadAll(a) == ReadAll(b));
+	std::remove(a.c_str());
+	std::remove(b.c_str());
+}
+
 // Move every pattern of a real file by +0 through a temporary slot and back:
 // MovePatterns + remap must give the original bytes.
 static void RealMove(const char* path)
@@ -206,6 +238,7 @@ int main(int argc, char** argv)
 	Synthetic();
 	Notes();
 	PatternRefs();
+	ClearPattern();
 	for (int i = 1; i < argc; ++i) RealMove(argv[i]);
 	for (int i = 1; i < argc; ++i) RealFile(argv[i]);
 	std::printf(g_fail == 0 ? "REFS_TEST_PASS\n" : "REFS_TEST_FAIL (%d)\n", g_fail);

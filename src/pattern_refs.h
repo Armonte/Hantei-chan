@@ -52,6 +52,13 @@ std::vector<int> PlanSlots(FrameData& fd, int count, int start, Placement how,
 
 bool IsEmptySlot(FrameData& fd, int pattern);
 
+// Empties `patterns` in place (issue #141): each slot becomes a default
+// Sequence (no frames, name, code name or flags; IsEmptySlot() is true and
+// it saves exactly like a never-used slot), its notes are archived and it is
+// marked modified. Slots are never removed, so pattern ids do not shift.
+// References from other patterns are left as they are. Returns slots cleared.
+int ClearPatterns(FrameData& fd, const std::vector<int>& patterns);
+
 // Copy `patterns` (taken from ids `sourceIds`, possibly of another character)
 // into `slots` (-1 = skipped). With remapRefs, references inside the pasted
 // patterns that point at another pasted pattern follow it to its new slot,

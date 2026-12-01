@@ -6,6 +6,8 @@
 #include "render.h"
 #include <string>
 #include <list>
+#include <vector>
+#include "pattern_refs.h"
 
 //This is the main pane on the left
 class MainPane : public DrawWindow
@@ -54,6 +56,19 @@ private:
 
 	// Landing frame tools
 	int landingFrameValue = 0;
+
+	// "References" popup (issue #142): who jumps to / spawns / queues a pattern
+	// (patrefs::Find, the same scan as Windows > Pattern manager).
+	std::vector<patrefs::Ref> patRefs;
+	int patRefsFor = -1;
+	uint64_t patRefsVersion = 0;
+	// A reference clicked in the popup: applied at the top of the next Draw so
+	// this frame keeps drawing the pattern it started with.
+	int pendingJumpPattern = -1;
+	int pendingJumpFrame = 0;
+	// Clear pattern dialog (#141): the pattern it was opened for and the references to it.
+	int clearTarget = -1;
+	size_t clearRefCount = 0;
 };
 
 #endif /* MAINPANE_H_GUARD */
