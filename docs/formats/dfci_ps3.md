@@ -117,18 +117,18 @@ Big-endian, offset-table "compiled" form of PAniDataFile. All 358 PS3 pats share
 |---|---|---|
 | 0 | 32 B texture name, NUL-padded | PGST/PGNM (no PGTE, no pixel data: texture is the external `.dds.gz`) |
 | 1 | i32 cutout id -> index, -1 = none | PPST ids |
-| 2 | 84 B cutout: name[32], PPTP, PPTE(u32), PPUV x,y,w,h, PPSS w,h, PPCC x,y, PPPP, PPJP x,y | PPST |
+| 2 | 84 B cutout: name[32], PPTP, PPTE(u32), PPUV x,y,w,h, PPSS w,h, PPCC x,y, i32 @72 (0 in all 358 files), PPJP x,y | PPST |
 | 3 | i32 part set id -> index | P_ST ids |
 | 4 | 56 B part: PRID, PRPR, PRXY x,y, u32 @16 (unknown, 0 in all samples so far), PRZM f32 x2, PRA3 f32 x4, PRCL, PRSP, u8 PRRV, u8 PRAL, u8 PRFL, u8 pad | PRST |
 | 5 | 232 B part set: name[32] (PANA), i32 slots[40] (PRST id -> part index), u8 draw order[40] (derived from PRPR, 0xFF-filled) | P_ST |
-| 6 | u32[1000] (unknown; values 0..shapes-1) | none |
+| 6 | u32 cutout id -> shape index, same indexing as table 1 | PPST/PPPP (2801 of 2838 shared cutouts match the arcade PPPP; the 37 others are in CSel/Customize/MainMenuCS, where the shape tables were revised or the arcade value is garbage) |
 | 7 | 64 B shape: 16 dwords = VEST params | VEST (no VNST names) |
 
 RingGame.exe (arcade) has no PANIBin loader (see the IDB note in the PKG section), so the PS3 pats have to be converted.
 
 ### Converter: tools/dfci_ps3/panibin2pat.py
 
-`panibin2pat.py in.pat out.pat` writes a PAniDataFile with Hantei-chan tag order (PRXY PRAL PRRV PRFL PRZM PRCL PRSP PRA3 PRPR PRID; PPNA PPCC PPUV PPSS PPTP PPTE PPJP PPPP), and only writes a tag when its value is not the default.
+`panibin2pat.py in.pat out.pat [--tex DIR ...]` writes a PAniDataFile with Hantei-chan tag order (PRXY PRAL PRRV PRFL PRZM PRCL PRSP PRA3 PRPR PRID; PPNA PPCC PPUV PPSS PPTP PPTE PPJP PPPP), and only writes a tag when its value is not the default.
 `verify_panibin.py ARCADE PS3` converts all 327 shared pats and compares each record with the arcade twin.
 
 Result (shared paths, ignoring PGST):
@@ -141,13 +141,28 @@ Result (shared paths, ignoring PGST):
 
 Only 1 of the 327 files is fully byte-identical. The differences are mostly content, not converter bugs:
 - The PS3 compiler **drops parts whose PRID points to a cutout that doesn't exist** (e.g. `PRID 999` placeholders in every arcade `challe_*.pat`), and **drops unused cutouts** (e.g. csel_bg00 PPST 80). These can't be recovered from PANIBin.
-- **PPPP**: some arcade cutouts have PPPP 1/2 where the PS3 field is 0 (csel_bg00 PPST 69/70). Either it isn't stored or the PS3 data differs; not resolved.
+- **PPPP** comes from table 6 (before 2026-12-10 the converter read it from cutout+72, which is always 0, so every shaped cutout came out flat).
 - **Tag presence**: PANIBin stores every field, so a tag the arcade file wrote with its default value is omitted on output. This changes bytes but not the values Hantei-chan loads.
-- **PGST**: arcade embeds LZ-compressed PGT2 texture data and leaves garbage after the PGNM NUL. Output writes PGNM only (zero-padded), so the texture has to come from the gunzipped `.dds` next to the pat.
+- **PGST**: arcade leaves garbage after the PGNM NUL; output zero-pads it. Textures are embedded (see below), byte-identical to the arcade blocks apart from that padding.
 - **VNST** shape names don't exist in PANIBin, so they are written as empty.
 - Many PS3 pats are different revisions of the arcade file (e.g. round_d00 has 2590 parts on PS3 and 3291 on arcade), so a byte-identical result isn't possible for them.
 
-Open items: what the u32 at part+16 and table 6 mean, PPPP, and a value-level comparison (parse both sides into models) to separate converter errors from content changes.
+### Embedded textures
+
+The PS3 pat names its textures; the pixels are `<name>.gz` (gzip of a plain DDS) in the pat's folder. The converter gunzips each one (search order: every `--tex DIR`, default the pat's folder; `<name>.gz`, then `<name>`) and writes the arcade block:
+`PGST id`, `PGNM name[32]`, `PGTE i16 w, h`, `PGT2 u32 csize+16, w, h, kind, 4, 3, 0x01100BFF, 0, csize, ddsSize`, then `DDS ` + RLE(rest of the DDS), `PGED`.
+`kind` is the fourCC (`DXT1/3/5`) or D3DFMT 21 (A8R8G8B8, DDPF_ALPHAPIXELS set) / 22 (X8R8G8B8).
+RLE: a run of 4+ equal bytes, or any run of `00`, is `00 value count`; runs over 255 are split into 255-byte pieces; other bytes are literal. The **last run is always a token**, even one non-zero byte (`network_bg00.pat` ends `00 eb 01`). Hantei-chan's `PartGfx::CompressDDS` writes that byte as a literal; both decode the same.
+Checked on the 6 texture blocks of Network/Main/{adhoc,network}_bg00, Replay/replay_bg00, net_waku000 and Ranking/rank_BG00: byte-identical to arcade except the PGNM padding.
+
+### Value-level check (Network / Ranking, 2026-12-10)
+
+Arcade and converted pats were both loaded with Hantei-chan's loader (`pat_dump`, every part set) and diffed:
+- `net_waku000.pat`: identical.
+- `{adhoc,network}_bg00`, `replay_bg00`: only PS3 content edits. The invisible `PRID 999` placeholder (alpha 0) is gone from each set, and PRA3 w is 0.734177/0.367088 instead of 0.7332/0.3666.
+- `rank_BG00`: PS3 revision (additive alphas about 2x, some colours and priorities changed). The converter copies these values unchanged.
+
+Open item: the u32 at part+16.
 
 
 ## PS3 package
