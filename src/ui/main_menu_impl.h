@@ -717,6 +717,10 @@ void MainFrame::Menu(unsigned int errorPopupId)
 					gSettings.openBrowserOnStartup = !gSettings.openBrowserOnStartup;
 					ImGui::MarkIniSettingsDirty();
 				}
+				if (ImGui::MenuItem(LBL("Show console window (live log)"), nullptr, applog::ConsoleShown())) {
+					applog::ShowConsole(!applog::ConsoleShown());
+					ImGui::MarkIniSettingsDirty();
+				}
 				ImGui::Separator();
 				DrawPatPreferences();
 				ImGui::EndMenu();

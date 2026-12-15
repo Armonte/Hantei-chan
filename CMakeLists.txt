@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.13...3.19)
-project(hanteichan VERSION 0.1.8 LANGUAGES C CXX)
+project(hanteichan VERSION 0.1.9 LANGUAGES C CXX)
 
 # Single-config generators default to an empty build type, which leaves
 # assert()/IM_ASSERT live: CI's "MinGW Makefiles" build shipped that way, and a
@@ -238,8 +238,16 @@ endif()
 
 if(MINGW)
 	message(status "With -municode")
-	target_link_options(${EXE} PRIVATE -municode -static-libgcc -static-libstdc++ -static)
+	target_link_options(${EXE} PRIVATE -municode -mwindows -static-libgcc -static-libstdc++ -static)
 endif()
+
+# Console window toggle (src/app_log.h); runs in a child whose console is created hidden.
+add_executable(console_toggle_test tests/console_toggle_test.cpp src/app_log.cpp)
+target_include_directories(console_toggle_test PRIVATE src third_party third_party/quill/include)
+if(MINGW)
+	target_link_options(console_toggle_test PRIVATE -static-libgcc -static-libstdc++ -static)
+endif()
+add_test(NAME console_toggle COMMAND console_toggle_test)
 
 # Standalone HA6 round-trip validator (load -> save -> reload -> compare).
 add_executable(roundtrip

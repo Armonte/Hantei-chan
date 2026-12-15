@@ -151,6 +151,7 @@
 {"Game log", "ゲームログ"},
 {"Game view (the game inside Hantei-chan)", "ゲームビュー (Hantei-chan 内のゲーム)"},
 {"Legacy tag_tuning.ini panel", "旧 tag_tuning.ini パネル"},
+{"Show console window (live log)", "コンソールウィンドウを表示（ライブログ）"},
 {"Game Link console", "ゲームリンクコンソール"},
 {"Help", "ヘルプ"},
 {"About", "バージョン情報"},
