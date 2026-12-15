@@ -12,6 +12,10 @@ namespace applog {
 quill::Logger *Get();
 // Debug records are dropped unless HC_LOG_DEBUG=1 is set in the environment or a diagnostic enables them.
 void EnableDebug();
+// Console window with the live log (File > Preferences; off by default). Closing the window only turns it off: the
+// editor keeps running. Call from the UI thread. Returns false when Windows gives no console.
+bool ShowConsole(bool show);
+bool ConsoleShown();
 }
 
 #define HC_LOG_DEBUG(fmt, ...) QUILL_LOG_DEBUG(::applog::Get(), fmt, ##__VA_ARGS__)

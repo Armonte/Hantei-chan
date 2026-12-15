@@ -17,6 +17,7 @@ extern struct Settings
 	bool bilinear = 0;
 	int theme = 0;
 	bool showPatternList = false;
+	bool showConsole = false;           // console window with the live log
 	// Opt-in behavior from the 2026-10 authoring series; every default is the 0.1.2 behavior.
 	bool absoluteScrubDefault = false;  // new views scrub authored (absolute) time instead of the simulated timeline
 	bool jlFrameStep = false;           // J/L step one tick with hold repeat, Shift+J/L play (0.1.2: J/L play)

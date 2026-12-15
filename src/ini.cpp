@@ -39,6 +39,8 @@ static void ReadLine(ImGuiContext*, ImGuiSettingsHandler*, void* entry, const ch
 		gSettings.bilinear = i; 
 	} else if (sscanf(line, "Theme=%i", &i) == 1){
 		gSettings.theme = i;
+	} else if (sscanf(line, "ShowConsole=%i", &i) == 1){
+		gSettings.showConsole = i != 0;
 	} else if (sscanf(line, "AbsoluteScrubDefault=%i", &i) == 1){
 		gSettings.absoluteScrubDefault = i != 0;
 	} else if (sscanf(line, "JlFrameStep=%i", &i) == 1){
@@ -184,6 +186,7 @@ static void Write(ImGuiContext* ctx, ImGuiSettingsHandler* handler, ImGuiTextBuf
 	if (gSettings.showPatternList != defaults.showPatternList) buf->appendf("ShowPatternList=%i\n", gSettings.showPatternList ? 1 : 0);
 	if (gSettings.scrubHoldDelayMs != defaults.scrubHoldDelayMs) buf->appendf("ScrubHoldDelayMs=%i\n", gSettings.scrubHoldDelayMs);
 	if (gSettings.scrubRepeatMs != defaults.scrubRepeatMs) buf->appendf("ScrubRepeatMs=%i\n", gSettings.scrubRepeatMs);
+	if (applog::ConsoleShown()) buf->appendf("ShowConsole=1\n");   // closing the window itself turns it off too
 	if (gSettings.absoluteScrubDefault) buf->appendf("AbsoluteScrubDefault=1\n");
 	if (gSettings.jlFrameStep) buf->appendf("JlFrameStep=1\n");
 	if (gSettings.pageKeysStepStates) buf->appendf("PageKeysStepStates=1\n");
