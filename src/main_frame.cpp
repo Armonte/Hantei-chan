@@ -2,6 +2,7 @@
 #include "main_frame.h"
 #include "app_log.h"
 #include "timeline_navigation.h"
+#include "frame_disp/frame_disp_common.h"
 #include "ui/ui_style.h"
 #include "startup_args.h"
 #include "render_target.h"
@@ -90,6 +91,20 @@ context(context_)
 	                                                       : bg::Renderer::PatPlacement::Game);
 	bgCamera.clampToGame = gSettings.stageClampCamera;
 	bg::g_onPatPlacementChanged = [](bool a) { gSettings.stagePatAuthoring = a; };
+	// Effect 9 "Play sound" (#167): the character's game folder is its data folder's parent, else the folder open in the
+	// Sound effects window.
+	CurrentSoundPreviewHook().play = [this](FrameData* data, bool universal, int id) -> std::string {
+		for (const auto& c : characters) {
+			if (&c->frameData != data) continue;
+			const std::string file = !c->getTxtPath().empty() ? c->getTxtPath() : c->getTopHA6Path();
+			std::string error = TXT("Save the character in a game folder, or open one in Tools > Sound effects.");
+			if (!file.empty()) error = sePreview.playById(std::filesystem::u8path(file).parent_path().parent_path().u8string(), file, universal, id);
+			if (!error.empty() && !seWindow.game().empty() && seWindow.game() != sePreview.game())
+				error = sePreview.playById(seWindow.game(), file, universal, id);
+			return error;
+		}
+		return TXT("Save the character in a game folder, or open one in Tools > Sound effects.");
+	};
 	shortcuts.setContextHandler(ShortcutContext::stageView, [this](ShortcutAction a) {
 		switch (a) {
 		case ShortcutAction::undo: return stageUndoRedo(false, true);

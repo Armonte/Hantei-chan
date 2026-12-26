@@ -18,6 +18,17 @@
 #include "app_log.h"
 #include "command_followups.h"
 
+// A new empty frame. MBAACC crashes on sprite -1, the "no sprite" value of the multi-layer games, so it starts at 0 (#152).
+static Frame BlankFrame(const FrameData& fd)
+{
+	Frame f;
+	if(!fd.usesUniFormat()) {
+		f.AF.layers.push_back({});
+		f.AF.layers[0].spriteId = 0;
+	}
+	return f;
+}
+
 MainPane::MainPane(Render* render, FrameData *framedata, FrameState &fs) : DrawWindow(render, framedata, fs),
 decoratedNames(nullptr)
 {
@@ -393,7 +404,7 @@ void MainPane::Draw()
 				im::Text(TXT("This pattern has no frames."));
 				if(im::Button(LBL("Add frame")))
 				{
-					seq->frames.push_back({});
+					seq->frames.push_back(BlankFrame(*frameData));
 					currState.frame = 0;
 					frameData->mark_modified(currState.pattern);
 					markModified();
@@ -617,6 +628,8 @@ void MainPane::Draw()
 
 					// Range paste controls
 					im::Text(TXT("Range Paste:"));
+					i18n::TextDisabledWrapped(TXT("The paste buttons below write frame %d's values to frames %d-%d."),
+						currState.frame, std::min(ranges[0], ranges[1]), std::max(ranges[0], ranges[1]));
 					im::InputInt2(LBL("Frame range"), ranges);
 
 					// Clamp ranges
@@ -706,25 +719,40 @@ void MainPane::Draw()
 						}
 					}
 
+					// Where the copied frames go (#162): around the selected frame, or before a given one. -1 = no paste.
+					const int copiedCount = (int)currState.copied->frames.size();
+					int insertPos = -1;
+					char pasteLabel[96];
+					im::BeginDisabled(copiedCount == 0);
+					if(im::Button(LBL("Paste before current"))) insertPos = currState.frame;
+					i18n::SameLineFit(i18n::ButtonWidth(LBL("Paste after current")));
+					if(im::Button(LBL("Paste after current"))) insertPos = currState.frame + 1;
+					pasteFramesAt = std::clamp(pasteFramesAt, 0, (int)seq->frames.size());
+					snprintf(pasteLabel, sizeof pasteLabel, TXT("Paste before frame %d"), pasteFramesAt);
+					if(im::Button((std::string(pasteLabel) + "###pasteframesat").c_str())) insertPos = pasteFramesAt;
+					if(im::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+						im::SetTooltip(TXT("Inserts the %d copied frame(s) before this frame number.\nThe frame count (%d) puts them at the end."), copiedCount, (int)seq->frames.size());
+					im::EndDisabled();
 					im::SameLine();
-					if(im::Button(LBL("Paste frames at position")))
+					im::SetNextItemWidth(ui::Em(7.f));
+					im::InputInt("##pasteframesatpos", &pasteFramesAt);
+					im::TextDisabled(TXT("%d frame(s) copied"), copiedCount);
+					if(insertPos >= 0 && insertPos <= (int)seq->frames.size() && copiedCount > 0)
 					{
-						int insertPos = ranges[0];
-						if(insertPos >= 0 && insertPos <= seq->frames.size() && !currState.copied->frames.empty())
-						{
-							// Manually copy frames with cross-allocator assignment
-							Ha6ConvertReport conv;
-							frameData->notes.insert(currState.pattern, -1, false, insertPos, (int)currState.copied->frames.size(), (int)seq->frames.size());
-							for (size_t i = 0; i < currState.copied->frames.size(); i++) {
-								Frame temp;
-								temp = currState.copied->frames[i];
-								conv.add(frameData->conformPasted(temp));
-								seq->frames.insert(seq->frames.begin() + insertPos + i, temp);
-							}
-							currState.pasteNotice = FormatConvertNotice(conv);
-							frameData->mark_modified(currState.pattern);
-							markModified();
+						// Manually copy frames with cross-allocator assignment
+						Ha6ConvertReport conv;
+						frameData->notes.insert(currState.pattern, -1, false, insertPos, copiedCount, (int)seq->frames.size());
+						for (int i = 0; i < copiedCount; i++) {
+							Frame temp;
+							temp = currState.copied->frames[i];
+							conv.add(frameData->conformPasted(temp));
+							seq->frames.insert(seq->frames.begin() + insertPos + i, temp);
 						}
+						currState.pasteNotice = FormatConvertNotice(conv);
+						frameData->mark_modified(currState.pattern);
+						markModified();
+						currState.activeSpawns.clear();
+						currState.InspectState(frameData, insertPos);   // select the first pasted frame
 					}
 
 					if(gSettings.compactUi) {im::Separator();drawPatternStack();}
@@ -799,7 +827,7 @@ void MainPane::Draw()
 				{
 				case KeyframeOp::Append:
 				{
-					Frame newFrame = copyThisFrame ? seq->frames[at] : Frame{};
+					Frame newFrame = copyThisFrame ? seq->frames[at] : BlankFrame(*frameData);
 					if (copyThisFrame) frameData->notes.cloneState(currState.pattern, at, (int)seq->frames.size());
 					seq->frames.push_back(std::move(newFrame));
 					break;
@@ -808,7 +836,7 @@ void MainPane::Draw()
 				{
 					// Copy first: insert(pos, {}) picked the initializer_list
 					// overload and inserted nothing.
-					Frame newFrame = copyThisFrame ? seq->frames[at] : Frame{};
+					Frame newFrame = copyThisFrame ? seq->frames[at] : BlankFrame(*frameData);
 					frameData->notes.insert(currState.pattern, -1, false, at, 1, (int)seq->frames.size());
 					if (copyThisFrame) frameData->notes.cloneState(currState.pattern, at + 1, at);
 					seq->frames.insert(seq->frames.begin() + at, std::move(newFrame));

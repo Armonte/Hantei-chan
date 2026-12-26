@@ -944,6 +944,14 @@ bool SpawnOffsetSlots(const Frame_EF& ef, int& xParam, int& yParam)
 	case 1: case 101: case 1000: case 8: case 108: case 3:
 	case 11: case 111: // base offset of the random rectangle
 		xParam = 0; yParam = 1; return true;
+	case 2: case 10002:
+		// p1/p2 are placed for every number (Effect_CreateFromTemplate2, MBAA.exe 0x455450: owner position + offset,
+		// mirrored with the owner, halved on a parts frame); listed are the ones that then use the point (0x455620).
+		switch (ef.number) {
+		case 0: case 1: case 4: case 26: case 50: case 256: case 257: case 259:
+			xParam = 0; yParam = 1; return true;
+		default: return false;
+		}
 	default:
 		return false;
 	}
@@ -1241,8 +1249,14 @@ std::vector<DiscoveredRoute> DiscoverRoutes(FrameData* data,FrameData* effects,i
 		for(int t=0;t<=last;++t) if(track[t]>=0 && track[t]<int(covered.size())) {
 			covered[track[t]]=true; if(!visited[track[t]]) { visited[track[t]]=true; ++count; }
 		}
-		routes.push_back({start,last,count,end<0}); budget-=options.horizonTicks;
+		routes.push_back({start,last,count,end<0,std::move(visited)}); budget-=options.horizonTicks;
 	}
 	return routes;
+}
+
+int RouteStartFor(const std::vector<DiscoveredRoute>& routes,int state)
+{
+	for(const auto& route:routes) if(route.visits(state)) return route.start;
+	return state;
 }
 } // namespace preview

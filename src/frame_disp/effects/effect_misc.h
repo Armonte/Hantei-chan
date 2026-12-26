@@ -277,51 +277,41 @@ static inline void DrawEffectMisc_Type6(Frame_EF& effect, FrameData* frameData, 
 					markModified();
 				}
 				im::SameLine(); im::TextDisabled("(?)");
-				if(im::IsItemHovered()) Tooltip("0: vel = p1+rand(p2-p1), accel = p3+rand(p4-p3) on axis p5\n"
-					"1: angle p5 (+rand p6) /10000, speed p1 (+rand p2), accel p3; p7=1 decelerates to a stop\n"
-					"2: arc to parent (0,p3) in p1 frames with gravity p2\n"
-					"gonp's HA6 doc: p12 = 1 makes param4 the angle");
+				if(im::IsItemHovered()) Tooltip("0: random speed between min and max, random accel between min and max, on one axis\n"
+					"1: speed and acceleration along an angle\n"
+					"2: arc that reaches the parent (plus the Y offset) after the given frames");
 
-				im::DragInt(EfRow(LBL("Min speed")), &p[0]);
-				if(im::IsItemEdited()) {
-				if (frameData && patternIndex >= 0) frameData->mark_modified(patternIndex);
-			}
-			if(im::IsItemDeactivatedAfterEdit()) {
-				markModified();
-			}
-
-				im::DragInt(EfRow(LBL("Max speed")), &p[1]);
-				if(im::IsItemEdited()) {
-				if (frameData && patternIndex >= 0) frameData->mark_modified(patternIndex);
-			}
-			if(im::IsItemDeactivatedAfterEdit()) {
-				markModified();
-			}
-
-				im::DragInt(EfRow(LBL("Min accel")), &p[2]);
-				if(im::IsItemEdited()) {
-				if (frameData && patternIndex >= 0) frameData->mark_modified(patternIndex);
-			}
-			if(im::IsItemDeactivatedAfterEdit()) {
-				markModified();
-			}
-
-				im::DragInt(EfRow(LBL("Max accel")), &p[3]);
-				if(im::IsItemEdited()) {
-				if (frameData && patternIndex >= 0) frameData->mark_modified(patternIndex);
-			}
-			if(im::IsItemDeactivatedAfterEdit()) {
-				markModified();
-			}
-
+				auto drag = [&](const char* label, int* v, const char* help = nullptr) {
+					im::DragInt(EfRow(LBL(label)), v);
+					if(im::IsItemEdited() && frameData && patternIndex >= 0) frameData->mark_modified(patternIndex);
+					if(im::IsItemDeactivatedAfterEdit()) markModified();
+					if(help) {
+						im::SameLine(); im::TextDisabled("(?)");
+						if(im::IsItemHovered()) Tooltip(help);
+					}
+				};
+				// Params per mode: Effect6_6_SetMovementVector, MBAA.exe 0x45DB74 (#163).
 				if(p[11] == 1) {
-					if(im::InputInt(EfRow(LBL("Angle (p5)")), &p[4], 0, 0)) markModified();
-					if(im::InputInt(EfRow(LBL("Random angle (p6)")), &p[5], 0, 0)) markModified();
-					if(im::InputInt(EfRow(LBL("Decelerate to stop (p7)")), &p[6], 0, 0)) markModified();
-				} else if(p[11] == 0) {
-					if(i18n::Combo(EfRow(LBL("Axis")), &p[4], "0: X\0001: Y\000")) {
+					drag("Min speed", &p[0]);
+					drag("Max random extra speed", &p[1], "Adds 0 to this value - 1");
+					drag("Acceleration", &p[2], p[5] == 1 ? "Divides the final speed: acceleration = -speed / this value" : nullptr);
+					drag("Min angle", &p[3], "10000 = one full turn");
+					drag("Max random extra angle", &p[4], "Adds 0 to this value - 1");
+					if(i18n::Combo(EfRow(LBL("Acceleration mode")), &p[5],
+						"0: Use the acceleration value\000"
+						"1: Slow down: -final speed / acceleration value\000")) {
 						markModified();
 					}
+				} else if(p[11] == 2) {
+					drag("Frames to destination", &p[0], "Does nothing below 2");
+					drag("Y acceleration", &p[1], "Does nothing unless above 0");
+					drag("Y offset", &p[2]);
+				} else {
+					drag("Min speed", &p[0]);
+					drag("Max speed", &p[1]);
+					drag("Min accel", &p[2]);
+					drag("Max accel", &p[3]);
+					if(p[11] == 0 && i18n::Combo(EfRow(LBL("Axis")), &p[4], "0: X\0001: Y\000")) markModified();
 				}
 
 			} else if(no == 9) { // Set No Input flag

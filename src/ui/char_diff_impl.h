@@ -51,6 +51,17 @@ const char* DiffKindLabel(chardiff::Kind k)
 	default: return TXT("same");
 	}
 }
+// The frame to show on one side for a frame of the other: its match, else (a frame that exists on one side only) the
+// match of the nearest earlier frame. Same index when the pattern is the same on both sides.
+int DiffFrameOnSide(const chardiff::PatternDiff* pd, int frame, bool toOther)
+{
+	if (!pd) return frame;
+	for (int f = frame; f >= 0; f--) {
+		const int m = toOther ? pd->otherFrame(f) : pd->mineFrame(f);
+		if (m >= 0) return m;
+	}
+	return 0;
+}
 const char* DiffTr(const char* s) { return TXT(s); }
 } // namespace
 
@@ -171,7 +182,9 @@ bool MainFrame::CharDiffRevert(int pattern, int frame, const chardiff::FieldDiff
 	auto& undo = ch->undoManager;
 	if (undo.inTransaction()) return fail("finish the current editing gesture first");
 	CharDiffRefresh();   // revert against the current data (the side tab may have been edited)
-	if (!d.result.find(pattern)) return fail("this pattern is the same on both sides");
+	const chardiff::PatternDiff* found = d.result.find(pattern);
+	if (!found) return fail("this pattern is the same on both sides");
+	const int otherFrame = found->otherFrame(frame);
 	const Sequence* other = pattern < (int)d.other.size() ? &d.other[pattern] : nullptr;
 	const bool wholePattern = !field && frame < 0;
 	if (!wholePattern && (pattern >= fd.get_sequence_count() || pattern >= (int)fd.m_sequences.size())) return fail("the pattern is not in this file");
@@ -193,11 +206,11 @@ bool MainFrame::CharDiffRevert(int pattern, int frame, const chardiff::FieldDiff
 		if (ok && chardiff::PatternExists(&fd.m_sequences[pattern])) conv = fd.conformPasted(fd.m_sequences[pattern]);
 	} else if (!field) {
 		Sequence& seq = fd.m_sequences[pattern];
-		ok = chardiff::RevertFrame(seq, other, frame);
+		ok = chardiff::RevertFrame(seq, other, frame, otherFrame);
 		if (ok) conv = fd.conformPasted(seq.frames[frame]);
 	} else {
 		Sequence& seq = fd.m_sequences[pattern];
-		ok = chardiff::RevertField(seq, other, frame, field->area, field->field);
+		ok = chardiff::RevertField(seq, other, frame, field->area, field->field, otherFrame);
 		if (ok && field->area == chardiff::aHeader) conv = fd.conformPasted(seq);
 		else if (ok) conv = fd.conformPasted(seq.frames[frame]);
 	}
@@ -257,7 +270,7 @@ bool MainFrame::CharDiffOpenSideBySide(std::string* msg)
 	d.sideViewId = side->getId();
 	d.sideVersion = d.sideChar->frameData.dataVersion;
 	if (mineView) {
-		NavigateView(side, mineView->getState().pattern, mineView->getState().frame);
+		NavigateView(side, mineView->getState().pattern, DiffFrameOnSide(d.result.find(mineView->getState().pattern), mineView->getState().frame, true));
 		d.syncPattern = mineView->getState().pattern; d.syncFrame = mineView->getState().frame;
 		d.sideSetPattern = side->getState().pattern; d.sideSetFrame = side->getState().frame;
 	}
@@ -296,10 +309,10 @@ void MainFrame::UpdateCharDiff()
 		auto& a = mv->getState();
 		auto& b = sv->getState();
 		if (a.pattern != d.syncPattern || a.frame != d.syncFrame) {
-			NavigateView(sv, a.pattern, a.frame);
+			NavigateView(sv, a.pattern, DiffFrameOnSide(d.result.find(a.pattern), a.frame, true));
 			if (a.animating) b.currentTick = a.currentTick;
 		} else if (b.pattern != d.sideSetPattern || b.frame != d.sideSetFrame) {
-			NavigateView(mv, b.pattern, b.frame);
+			NavigateView(mv, b.pattern, DiffFrameOnSide(d.result.find(b.pattern), b.frame, false));
 		}
 		d.syncPattern = a.pattern; d.syncFrame = a.frame;
 		d.sideSetPattern = b.pattern; d.sideSetFrame = b.frame;
@@ -430,7 +443,7 @@ void MainFrame::DrawCharDiffWindow()
 				char id[16]; snprintf(id, sizeof id, "%03d", p.pattern);
 				if (ImGui::Selectable(id, p.pattern == curPattern, ImGuiSelectableFlags_SpanAllColumns)) {
 					if (mv) {
-						NavigateView(mv, p.pattern, p.frames.empty() ? 0 : p.frames.front().frame);
+						NavigateView(mv, p.pattern, p.frames.empty() ? 0 : p.frames.front().frame >= 0 ? p.frames.front().frame : DiffFrameOnSide(&p, p.frames.front().other, false));
 						if (mv->getMainPane()) mv->getMainPane()->RegenerateNames();
 					}
 				}
@@ -476,9 +489,10 @@ void MainFrame::DrawCharDiffWindow()
 		ImGui::SetTooltip("%s", pd->kind == chardiff::Kind::Added ? TXT("The pattern is only in this file: reverting empties the slot. Undo restores it.")
 			: TXT("Copies the other side's whole pattern (header, every frame, frame count) into this file. Undo restores it."));
 	ImGui::SameLine();
-	const bool frameBoth = a && b && curFrame < (int)a->frames.size() && curFrame < (int)b->frames.size();
+	const int otherFrame = pd->otherFrame(curFrame);   // matched by content (#158)
+	const bool frameBoth = a && b && curFrame < (int)a->frames.size() && otherFrame >= 0 && otherFrame < (int)b->frames.size();
 	bool frameDiffers = false;
-	for (const auto& f : pd->frames) if (f.frame == curFrame && (f.areas & ~chardiff::aFrameCount)) frameDiffers = true;
+	for (const auto& f : pd->frames) if (f.frame >= 0 && f.frame == curFrame && (f.areas & ~chardiff::aFrameCount)) frameDiffers = true;
 	ImGui::BeginDisabled(!frameBoth || !frameDiffers);
 	char frameLbl[64];
 	snprintf(frameLbl, sizeof frameLbl, TXT("Revert frame %d"), curFrame);
@@ -492,17 +506,22 @@ void MainFrame::DrawCharDiffWindow()
 		ImGui::TextUnformatted(TXT("Frames:"));
 		for (const auto& f : pd->frames) {
 			ImGui::SameLine();
-			char lb[24]; snprintf(lb, sizeof lb, "%d##df%d", f.frame, f.frame);
-			const bool cur = f.frame == curFrame;
+			char lb[32];   // "12", "+12" only in this file, "-12" only in the other one (its number there)
+			snprintf(lb, sizeof lb, "%s%d##df%d_%d", f.frame < 0 ? "-" : f.other < 0 ? "+" : "", f.frame < 0 ? f.other : f.frame, f.frame, f.other);
+			const bool cur = f.frame >= 0 && f.frame == curFrame;
 			if (cur) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-			if (ImGui::SmallButton(lb) && mv) NavigateView(mv, curPattern, f.frame);
+			if (ImGui::SmallButton(lb) && mv) NavigateView(mv, curPattern, f.frame >= 0 ? f.frame : DiffFrameOnSide(pd, f.other, false));
 			if (cur) ImGui::PopStyleColor();
-			if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", chardiff::AreaNames(f.areas, DiffTr).c_str());
+			if (ImGui::IsItemHovered()) {
+				if (f.frame < 0) ImGui::SetTooltip(TXT("Frame %d of the other file is missing in this one"), f.other);
+				else if (f.other < 0) ImGui::SetTooltip("%s", TXT("This frame is only in this file"));
+				else ImGui::SetTooltip(TXT("%s (frame %d in the other file)"), chardiff::AreaNames(f.areas, DiffTr).c_str(), f.other);
+			}
 		}
 	}
 	std::vector<chardiff::FieldDiff> fields = chardiff::HeaderFields(a, b);
 	const Frame* fa = a && curFrame < (int)a->frames.size() ? &a->frames[curFrame] : nullptr;
-	const Frame* fb = b && curFrame < (int)b->frames.size() ? &b->frames[curFrame] : nullptr;
+	const Frame* fb = b && otherFrame >= 0 && otherFrame < (int)b->frames.size() ? &b->frames[otherFrame] : nullptr;
 	if (fa || fb) {
 		auto ff = chardiff::FrameFields(fa, fb);
 		if (!fa || !fb) {
@@ -608,7 +627,9 @@ bool MainFrame::CharDiffScriptCommand(const std::string& cmd, const std::string&
 		const Sequence* b = p >= 0 && p < (int)d.other.size() ? &d.other[p] : nullptr;
 		auto rows = chardiff::HeaderFields(a, b);
 		const Frame* fa = a && f >= 0 && f < (int)a->frames.size() ? &a->frames[f] : nullptr;
-		const Frame* fb = b && f >= 0 && f < (int)b->frames.size() ? &b->frames[f] : nullptr;
+		const auto* pd = d.result.find(p);
+		const int of = pd ? pd->otherFrame(f) : f;
+		const Frame* fb = b && of >= 0 && of < (int)b->frames.size() ? &b->frames[of] : nullptr;
 		if (fa || fb) { auto ff = chardiff::FrameFields(fa, fb); rows.insert(rows.end(), ff.begin(), ff.end()); }
 		std::string s = std::to_string(rows.size()) + " fields";
 		int n = 0;

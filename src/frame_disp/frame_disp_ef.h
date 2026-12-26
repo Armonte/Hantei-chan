@@ -148,10 +148,8 @@ inline void EfDisplay(std::vector<Frame_EF> *efList_, Frame_EF *singleClipboard 
 				}
 				EfNote(GameLabelUiTitle(labelGame, GameLabelKind::EF, efList[i].type).c_str());
 			} else if(typeIndex >= 0) {
-				if(i18n::Combo(EfRow(LBL("Type")), &typeIndex, effectTypes, IM_ARRAYSIZE(effectTypes))) {
-					efList[i].type = knownTypes[typeIndex];
+				if(ui::NumberCombo(EfRow(LBL("Type")), TXT(effectTypes[typeIndex]), &efList[i].type, effectTypes, IM_ARRAYSIZE(effectTypes)))
 					markModified();
-				}
 			} else {
 				if(im::InputInt(EfRow(LBL("Type")), &efList[i].type, 0, 0)) {
 					markModified();

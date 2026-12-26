@@ -16,6 +16,8 @@ public:
 	void BoxDrag(int x, int y);
 	// Drag by a world-space delta (the caller divides by its view's zoom).
 	void BoxDragWorld(float dx, float dy);
+	// End of the drag: orders the corners of the drawn box, or removes it when it has no area.
+	void BoxEnd();
 
 	void AdvanceBox(int dir);
 	int SelectedBoxId() const { return currentBox; }   // [game-view] the hitbox id selected in this pane
@@ -39,6 +41,7 @@ private:
 	bool showManualControls;
 
 	float dragxy[2];
+	struct { bool active = false; int pattern = -1, frame = -1, box = -1; } boxDrag;
 	float dragScale = 1.f;   // FrameData::boxDisplayScale of the frame the drag started on
 
 	// Timeline (issue #10)

@@ -80,12 +80,9 @@ static inline void DrawEffectVisual_Type2(Frame_EF& effect, FrameData* frameData
 				im::SameLine(); im::TextDisabled("(?)");
 				if(im::IsItemHovered()) Tooltip("0 = default 30f");
 
-				if(i18n::Combo(EfRow(LBL("Portrait")), &p[4],
-					"0: EX portrait\000"
-					"1: AD portrait\000"
-					"255: No portrait\000")) {
-					markModified();
-				}
+				// MBAA.exe 0x455E1C compares the param with 255, so it must be stored as 255 (not as the list index, #166).
+				const char* const portraits[] = {"0: EX portrait", "1: AD portrait", "255: No portrait"};
+				if(EfComboManual("Portrait", &p[4], portraits, IM_ARRAYSIZE(portraits), width*2, width)) markModified();
 
 				if(im::Checkbox(EfRow(LBL("Draw in front")), (bool*)&p[5])) markModified();
 

@@ -14,6 +14,7 @@
 #include <cctype>
 #include "../../ui/ui_style.h"
 #include "../../i18n.h"
+#include "../../ui/inspector_rows.h"
 
 namespace ef_form {
 
@@ -85,30 +86,8 @@ inline void EfSection(const char *title)
 // "Custom value" entry for undocumented numbers.
 static inline bool EfComboManual(const char *label, int *value, const char *const *items, int itemCount, float = 0.f, float defaultWidth = 75.f)
 {
-	bool changed = false;
-	int selectedIndex = -1, parsedValue;
-	for (int i = 0; i < itemCount; i++)
-		if (sscanf(items[i], "%d:", &parsedValue) == 1 && parsedValue == *value) { selectedIndex = i; break; }
-	char customBuffer[64];
-	const char *preview;
-	if (selectedIndex >= 0) preview = TXT(items[selectedIndex]);
-	else { snprintf(customBuffer, sizeof(customBuffer), TXT("Custom: %d"), *value); preview = customBuffer; }
-
-	if (ImGui::BeginCombo(EfRow(LBL(label)), preview)) {
-		for (int i = 0; i < itemCount; i++) {
-			const bool selected = (i == selectedIndex);
-			if (ImGui::Selectable(TXT(items[i]), selected) && sscanf(items[i], "%d:", &parsedValue) == 1) {
-				*value = parsedValue;
-				changed = true;
-			}
-			if (selected) ImGui::SetItemDefaultFocus();
-		}
-		ImGui::Separator();
-		ImGui::SetNextItemWidth(defaultWidth);
-		if (ImGui::InputInt(LBL("Custom value"), value, 0, 0)) changed = true;
-		ImGui::EndCombo();
-	}
-	return changed;
+	(void)defaultWidth;
+	return ui::NumberCombo(EfRow(LBL(label)), ui::NumberPreview(*value, items, itemCount).c_str(), value, items, itemCount);
 }
 
 #endif /* EFFECT_FORM_H_GUARD */

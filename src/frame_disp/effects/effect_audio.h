@@ -19,10 +19,38 @@ static inline void DrawEffectAudio_Type9(Frame_EF& effect, FrameData* frameData,
 			if(i18n::Combo(EfRow(LBL("Bank")), &no,
 				"0: Universal sounds\000"
 				"1: Character specific\000"
-				"2: ?\000"
-				"3: ?\000"
+				"2: Universal, random pick of 5\000"
+				"3: Character specific, random pick of 5\000"
 				"4: Cancel all of the character's sounds\000")) {
 				markModified();
+			}
+
+			// Preview (#167): what the effect would play, random pick included (Effect_ProcessSoundCommand, MBAA.exe 0x45EF90).
+			if(no >= 0 && no <= 3 && frameData && CurrentSoundPreviewHook().play) {
+				static std::string playError;
+				static const int* playErrorFor = nullptr;
+				EfRow("");
+				if(im::Button(LBL("Play sound"))) {
+					int id = -1;
+					if(no <= 1) id = p[0] + (p[2] > 1 ? rand() % p[2] : 0);
+					else {
+						int ids[5], n = 0;
+						for(int k = 0; k < 5; k++) if(p[k] != -1) ids[n++] = p[k];
+						if(n) id = ids[rand() % n];
+					}
+					playError = CurrentSoundPreviewHook().play(frameData, no == 0 || no == 2, id);
+					playErrorFor = p;
+				}
+				if(im::IsItemHovered()) Tooltip("Plays the sound from the game folder.\nWith several sounds, each click picks one at random like the game does.");
+				if(playErrorFor == p && !playError.empty()) EfNote(playError.c_str());
+			}
+
+			if(no == 2 || no == 3) {
+				const char* const pickLabels[] = {"Sound ID 1", "Sound ID 2", "Sound ID 3", "Sound ID 4", "Sound ID 5"};
+				for(int k = 0; k < 5; k++)
+					if(im::InputInt(EfRow(LBL(pickLabels[k])), &p[k], 0, 0)) markModified();
+				EfNote(TXT("-1 = unused"));
+				return;
 			}
 
 			im::DragInt(EfRow(LBL("Sound ID")), &p[0]);

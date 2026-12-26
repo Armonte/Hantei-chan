@@ -105,6 +105,37 @@ int main()
 		CHECK(RevertPattern(shortDoc, longer, 9) && shortDoc.size() == 10 && shortDoc[9].name == "tail");
 		CHECK(!RevertPattern(ed, base, 5));   // same: nothing to do
 	}
+	// frames matched by content (#158)
+	{
+		auto ed = base;
+		auto& fr = ed[2].frames;
+		fr.erase(fr.begin() + 1);                       // deleted in the middle: one entry
+		auto q = Compare(ed, base);
+		const auto* d = q.find(2);
+		CHECK(d && d->areas == aFrameCount && d->frames.size() == 1 && d->frames[0].frame == -1 && d->frames[0].other == 1);
+		CHECK(d->framesAdded == 0 && d->framesRemoved == 1 && d->otherFrame(0) == 0 && d->otherFrame(1) == 2 && d->mineFrame(3) == 2 && d->mineFrame(1) == -1);
+		CHECK(Describe(*d) == "frame count 4 -> 3");
+		// a change after the deleted frame is compared with, and reverted from, its own counterpart
+		fr[1].AT.damage = 5;
+		q = Compare(ed, base); d = q.find(2);
+		CHECK(d && d->frames.size() == 2 && d->frames[1].frame == 1 && d->frames[1].other == 2 && d->frames[1].areas == aAT);
+		CHECK(RevertField(ed[2], &base[2], 1, aAT, "damage", d->otherFrame(1)));
+		CHECK(Compare(ed, base).find(2)->frames.size() == 1);
+		fr[1].AT.damage = 5;
+		CHECK(RevertFrame(ed[2], &base[2], 1, 2) && ed[2].frames[1].AF.layers[0].spriteId == 22);
+		CHECK(!RevertFrame(ed[2], &base[2], 1, -1));
+		// inserted in the middle
+		ed = base;
+		Frame extra; extra.AF.duration = 50; extra.AF.layers.resize(1); extra.AF.layers[0].spriteId = 900;
+		ed[3].frames.insert(ed[3].frames.begin() + 2, extra);
+		q = Compare(ed, base); d = q.find(3);
+		CHECK(d && d->frames.size() == 1 && d->frames[0].frame == 2 && d->frames[0].other == -1 && d->framesAdded == 1);
+		// one inserted at the start and the last one deleted: same count, two entries
+		ed = base;
+		ed[1].frames.insert(ed[1].frames.begin(), extra); ed[1].frames.pop_back();
+		q = Compare(ed, base); d = q.find(1);
+		CHECK(d && d->framesMine == 4 && d->framesOther == 4 && d->frames.size() == 2 && Describe(*d) == "1 frames added, 1 removed");
+	}
 	std::printf("char_diff_test: ok\n");
 	return 0;
 }

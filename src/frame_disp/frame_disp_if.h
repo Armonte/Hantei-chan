@@ -270,10 +270,8 @@ inline void IfDisplay(std::vector<Frame_IF> *ifList_, Frame_IF *singleClipboard 
 				// Handle special cases (50+, 100+, 150+)
 				if(im::InputInt(Row("Type", 0.f, true), &ifList[i].type, 0, 0)) markModified();
 			} else {
-				if(i18n::Combo(Row("Type"), &typeIndex, condLabels.data(), (int)condLabels.size())) {
-					ifList[i].type = typeIndex;
+				if(ui::NumberCombo(Row("Type"), TXT(condLabels[typeIndex]), &ifList[i].type, condLabels.data(), (int)condLabels.size()))
 					markModified();
-				}
 			}
 
 			// Manual / Delete on their own row under the type, in the value column.
@@ -462,28 +460,7 @@ inline void IfDisplay(std::vector<Frame_IF> *ifList_, Frame_IF *singleClipboard 
 					"515: On air block or clash",
 				};
 
-				{
-					int condIdx = p[0];
-					const char* condPreview = "Custom value";
-					for(int h = 0; h < IM_ARRAYSIZE(cancelConditions); h++) {
-						if(atoi(cancelConditions[h]) == condIdx) {
-							condPreview = cancelConditions[h];
-							break;
-						}
-					}
-					if(im::BeginCombo(Row("Condition"), condPreview)) {
-						for(int h = 0; h < IM_ARRAYSIZE(cancelConditions); h++) {
-							bool selected = (atoi(cancelConditions[h]) == condIdx);
-							if(im::Selectable(cancelConditions[h], selected)) {
-								p[0] = atoi(cancelConditions[h]);
-								markModified();
-							}
-							if(selected)
-								im::SetItemDefaultFocus();
-						}
-						im::EndCombo();
-					}
-				}
+				if(ComboManual("Condition", &p[0], cancelConditions, IM_ARRAYSIZE(cancelConditions))) markModified();
 
 				ShowCommandField("Command ID 1", &p[1], "From _c.txt file, column 1", 1);
 				ShowCommandField("Command ID 2", &p[2], nullptr, 1);
@@ -675,14 +652,15 @@ inline void IfDisplay(std::vector<Frame_IF> *ifList_, Frame_IF *singleClipboard 
 					"1: Tracking of enemy",
 					"2: Tracking of owner",
 				};
-				if(ComboManual("Tracking type", &p[8], homingTypes, IM_ARRAYSIZE(homingTypes))) markModified();
-				if(p[8] == 0) {
+				// The mode is parameter 8, p[7] (Cond34_HomingTowardTarget, MBAA.exe 0x468910, #164).
+				if(ComboManual("Tracking type", &p[7], homingTypes, IM_ARRAYSIZE(homingTypes))) markModified();
+				if(p[7] == 0) {
 					if(im::InputInt(Row("Acceleration"), &p[1], 0, 0)) markModified();
-				} else if(p[8] == 1 || p[8] == 2) {
+				} else if(p[7] == 1 || p[7] == 2) {
 					if(im::InputInt(Row("X offset"), &p[0], 0, 0)) markModified();
 					if(im::InputInt(Row("Y offset"), &p[1], 0, 0)) markModified();
-					if(im::InputInt(Row("Unknown (p3)", markW()), &p[2], 0, 0)) markModified();
-					ShowTooltipMarker("Does something if not 0");
+					if(im::InputInt(Row("Snap speed (p3)", markW()), &p[2], 0, 0)) markModified();
+					ShowTooltipMarker("If not 0: once the target is closer than this speed on both axes,\nthe object lands exactly on it that frame");
 					if(im::InputInt(Row("Velocity divisor", markW()), &p[3], 0, 0)) markModified();
 					ShowTooltipMarker("0 doesn't track, but the turn flag still works");
 					unsigned int flagIdx = -1;

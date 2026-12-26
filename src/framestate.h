@@ -152,6 +152,7 @@ struct FrameState
 	bool positionHandleHover=false, positionHighlight=true;
 	int positionFeedbackCount=0;
 	int routeStart=0, routePattern=-1;
+	struct { int pattern=-1,frame=-1; uint64_t version=0; } routeChecked; // inspected state the route was last matched to
 	bool playAllRoutes=false;
 	std::vector<preview::DiscoveredRoute> discoveredRoutes;
 	FrameData* routeData=nullptr;

@@ -80,6 +80,12 @@ struct PatternNavigateHook {
 };
 inline PatternNavigateHook& CurrentPatternNavigateHook() { static PatternNavigateHook hook; return hook; }
 
+// Optional sound preview for effect type 9 (#167), installed by MainFrame. Returns "" when the sound plays, else why not.
+struct SoundPreviewHook {
+	std::function<std::string(FrameData* data, bool universal, int id)> play;
+};
+inline SoundPreviewHook& CurrentSoundPreviewHook() { static SoundPreviewHook hook; return hook; }
+
 // Small arrow button that opens a filterable list of the loaded command file's
 // commands (ID, input, comment, pattern) for a command-ID field (issue #143).
 // Nothing is drawn when no command table is loaded. Returns true when *value changed.
@@ -135,66 +141,9 @@ inline RecordNoteHook& CurrentRecordNoteHook() { static RecordNoteHook hook; ret
 
 // Helper function for combo with manual entry support
 static inline bool ShowComboWithManual(const char* label, int* value, const char* const* items, int itemCount, float comboWidth, float defaultWidth = 75.f) {
-	bool changed = false;
 	if(comboWidth < 0) comboWidth = defaultWidth*2;
-	// Find if current value is in the list
-	int selectedIndex = -1;
-	int parsedValue;
-	for(int i = 0; i < itemCount; i++) {
-		// Parse "N: Description" format
-		if(sscanf(items[i], "%d:", &parsedValue) == 1) {
-			if(parsedValue == *value) {
-				selectedIndex = i;
-				break;
-			}
-		}
-	}
-
-	// Determine preview text
-	const char* preview;
-	char customBuffer[64];
-	if(selectedIndex >= 0) {
-		preview = TXT(items[selectedIndex]);
-	} else {
-		snprintf(customBuffer, sizeof(customBuffer), TXT("Custom: %d"), *value);
-		preview = customBuffer;
-	}
-
 	im::SetNextItemWidth(comboWidth);
-	if(im::BeginCombo(LBL(label), preview)) {
-		// Show all predefined items
-		for(int i = 0; i < itemCount; i++) {
-			bool selected = (i == selectedIndex);
-			if(im::Selectable(TXT(items[i]), selected)) {
-				// Parse and set value
-				if(sscanf(items[i], "%d:", &parsedValue) == 1) {
-					*value = parsedValue;
-					changed = true;
-				}
-			}
-			if(selected)
-				im::SetItemDefaultFocus();
-		}
-
-		// Add manual entry option
-		im::Separator();
-		im::SetNextItemWidth(defaultWidth);
-		if(im::InputInt(LBL("Custom value"), value, 0, 0)) {
-			changed = true;
-		}
-
-		im::EndCombo();
-	}
-	return changed;
-
-	// Show visual indicator for custom values
-	if(selectedIndex < 0) {
-		im::SameLine();
-		im::TextColored(ImVec4(1.0f, 0.7f, 0.0f, 1.0f), "⚠");
-		if(im::IsItemHovered()) {
-			Tooltip("Using undocumented value");
-		}
-	}
+	return ui::NumberCombo(LBL(label), ui::NumberPreview(*value, items, itemCount).c_str(), value, items, itemCount);
 }
 
 // Placeholder for hit vector table display (currently unused)
