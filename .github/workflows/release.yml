@@ -16,6 +16,7 @@ jobs:
   build-and-release:
     name: Build and Create Release
     runs-on: windows-latest
+    timeout-minutes: 25
     permissions:
       contents: write
 
@@ -37,8 +38,10 @@ jobs:
         cmake -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release "-DHC_RELEASE_TAG=$tag"
       shell: pwsh
 
+    # Only the shipped exe: the tests and tools were built by build.yml for the same commit, and building all of them
+    # here on one core took 48-63 minutes.
     - name: Build
-      run: cmake --build build --config Release
+      run: cmake --build build --config Release --target gonptechan --parallel 4
 
     # Optional: fpan-im is a private repo. With the FPANIM_BUNDLE_URL secret set (a zip of winmm.dll +
     # fpan-im/fpan-im.dll + VERSION, docs/FPANIM_BUNDLE.md), it lands in res/fpan-im and ships in the package.
