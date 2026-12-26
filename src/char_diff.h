@@ -19,7 +19,7 @@ const char* KindName(Kind k);   // "same" / "changed" / "added" / "removed"
 // What differs (bit set).
 enum Area : uint32_t {
 	aHeader = 1u << 0,      // name, code name, PSTS / PLVL / PFLG / PUPS
-	aFrameCount = 1u << 1,  // frame count (frames past the shorter side are reported with this bit)
+	aFrameCount = 1u << 1,  // frame count (frames that exist on one side only are reported with this bit)
 	aAF = 1u << 2,          // animation: layers (sprite, offset, colour, scale, rotation...), duration, jumps, loops
 	aAS = 1u << 3,          // state: movement, cancels, invincibility, flags
 	aAT = 1u << 4,          // attack: damage, guard, vectors, hit stop...
@@ -30,8 +30,11 @@ enum Area : uint32_t {
 // Short English names of the bits ("header", "frame count", "AF", "AS", "AT", "EF", "IF", "boxes"), comma separated.
 std::string AreaNames(uint32_t areas, const char* (*tr)(const char*) = nullptr);
 
+// Frames are matched by content, not by index (#158): a frame inserted in or deleted from the middle of a pattern is one
+// entry, and the frames after it are compared with the ones they correspond to.
 struct FrameDiff {
-	int frame = 0;
+	int frame = 0;            // index on this side, -1: the frame exists only on the other side
+	int other = 0;            // index on the other side, -1: the frame exists only on this side
 	uint32_t areas = 0;
 };
 
@@ -40,7 +43,11 @@ struct PatternDiff {
 	Kind kind = Kind::Same;
 	uint32_t areas = 0;               // union of the header and frame areas
 	int framesMine = 0, framesOther = 0;
-	std::vector<FrameDiff> frames;    // the differing frames, ascending
+	std::vector<FrameDiff> frames;    // the differing frames, in pattern order
+	std::vector<int> otherOf;         // per frame of this side: its frame on the other side, -1 = none
+	int framesAdded = 0, framesRemoved = 0;   // frames on this side only / on the other side only
+	int otherFrame(int mine) const { return mine >= 0 && mine < (int)otherOf.size() ? otherOf[mine] : -1; }
+	int mineFrame(int other) const;   // the reverse, -1 = none
 };
 
 struct Result {
@@ -83,9 +90,10 @@ std::vector<FieldDiff> FrameFields(const Frame* mine, const Frame* other);
 // One row of HeaderFields / FrameFields (its area and field name, as listed): header fields with area aHeader; frame
 // fields need the frame on both sides. A count row ("layer count", "EF count", "IF count") resizes the list to the other
 // side's count (common entries kept, the other side's extra entries copied); a box row copies or removes that box slot.
-bool RevertField(Sequence& mine, const Sequence* other, int frame, uint32_t area, const std::string& field);
+// `otherFrame` is the matching frame of the other side (PatternDiff::otherFrame); -2 = the same index.
+bool RevertField(Sequence& mine, const Sequence* other, int frame, uint32_t area, const std::string& field, int otherFrame = -2);
 // One whole frame (AF / AS / AT / EF / IF / boxes); only a frame that exists on both sides.
-bool RevertFrame(Sequence& mine, const Sequence* other, int frame);
+bool RevertFrame(Sequence& mine, const Sequence* other, int frame, int otherFrame = -2);
 // One whole pattern: header and every frame, frame count included. A pattern missing on the other side empties the slot;
 // `mine` grows when the other side's table is longer.
 bool RevertPattern(std::vector<Sequence>& mine, const std::vector<Sequence>& other, int index);

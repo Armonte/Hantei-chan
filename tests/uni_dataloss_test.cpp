@@ -469,8 +469,31 @@ static void TestAfEndAnimationType()
 	}
 }
 
+// #160: boxes made in this session are written as they are, inverted ones included; only all-zero (empty) ones are dropped.
+static void TestBoxSave()
+{
+	FrameData fd; MakeFile(fd, Ha6Game::MBAACC);
+	auto& boxes = fd.get_sequence(0)->frames[0].hitboxes;
+	boxes[1] = Hitbox{{20, 30, -20, -30}};
+	boxes[2] = Hitbox{{0, 0, 0, 0}};
+	boxes[3] = Hitbox{{0, 5, 0, 9}};
+	const std::string out = Tmp("box_save.ha6");
+	CHECK(fd.save(out.c_str()));
+	CHECK(boxes.count(2) == 1);   // the open data is not changed by saving
+	FrameData r;
+	CHECK(r.load(out.c_str()));
+	auto& read = r.get_sequence(0)->frames[0].hitboxes;
+	CHECK(read.count(1) && read[1].xy[0] == 20 && read[1].xy[1] == 30 && read[1].xy[2] == -20 && read[1].xy[3] == -30);
+	CHECK(!read.count(2));
+	CHECK(read.count(3) && read[3].xy[1] == 5 && read[3].xy[3] == 9);
+	Hitbox drawn{{20, 30, -20, -30}};
+	drawn.orderCorners();
+	CHECK(drawn.xy[0] == -20 && drawn.xy[1] == -30 && drawn.xy[2] == 20 && drawn.xy[3] == 30);
+}
+
 int main()
 {
+	TestBoxSave();
 	TestPasteConversion();
 	TestAtFields();
 	TestTenConditionParams();

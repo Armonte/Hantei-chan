@@ -425,6 +425,8 @@ void MainFrame::EndBoxDrag()
 	CharacterInstance* c = m_boxDragCharacter;
 	m_boxDragCharacter = nullptr;
 	if (!isLiveCharacter(c)) return;
+	for (auto& v : views)
+		if (v->getCharacter() == c && v->getBoxPane()) v->getBoxPane()->BoxEnd();
 	if (c->undoManager.commitTransaction())
 		c->markModified();
 }
@@ -502,7 +504,7 @@ void MainFrame::UpdateTransport()
 // ---------------------------------------------------------------------------
 // Handles for the current keyframe's animation layers (AF offset X/Y) and for
 // position-type effects (spawn 1/101/1000, 8/108, random 11/111 base offset,
-// preset 3). Layer handles sit where the renderer places the layer origin
+// preset 3, superflash and the other placed type 2 effects). Layer handles sit where the renderer places the layer origin
 // (scale and XYZ rotation applied, AFRT order respected) and a screen drag is
 // mapped back through the inverse of that 2x2 transform. Effect handles use
 // the preview simulator's spawn placement (preview::ResolveSpawnPlacement):
@@ -521,6 +523,7 @@ static const char* PositionEffectName(int type)
 	case 8:    return TXT("Spawn actor (effect.ha6)");
 	case 108:  return TXT("Spawn relative actor (effect.ha6)");
 	case 3:    return TXT("Preset effect");
+	case 2: case 10002: return TXT("Various Effects");
 	case 11:   return TXT("Spawn random pattern");
 	case 111:  return TXT("Spawn random relative pattern");
 	default:   return TXT("Effect");
@@ -587,6 +590,7 @@ std::vector<MainFrame::PositionTarget> MainFrame::CollectPositionTargets(Charact
 		const Frame_EF& ef = frame.EF[i];
 		int xp, yp;
 		if (!preview::SpawnOffsetSlots(ef, xp, yp)) continue;
+		if ((ef.type == 2 || ef.type == 10002) && active->frameData.usesUniFormat()) continue;   // traced in MBAACC only
 		int fs1, fs2;
 		preview::SpawnFlagsets(ef, fs1, fs2);
 		const preview::SpawnPlacement pl = preview::ResolveSpawnPlacement(simOpt, owner, ownerUsesPat, fs1, fs2);

@@ -326,9 +326,66 @@ void VisitHeader(Sink& s, A& a, const Sequence& b)
 	s.I("PUPS", a.pups, b.pups);
 }
 
+uint32_t FrameAreas(const Frame& a, const Frame& b)
+{
+	Sink s;
+	VisitFrame(s, a, b);
+	return s.areas;
+}
+
+// Matches the frames of a and b (otherOf: per frame of a its frame of b, or -1) with the fewest differing entries: a
+// changed pair, an added and a removed frame count as one entry each, and fewer differing areas break ties.
+std::vector<int> AlignFrames(const Sequence& a, const Sequence& b)
+{
+	const int na = (int)a.frames.size(), nb = (int)b.frames.size();
+	std::vector<int> map(na, -1);
+	int head = 0, tail = 0;
+	while (head < na && head < nb && !FrameAreas(a.frames[head], b.frames[head])) { map[head] = head; head++; }
+	while (tail < na - head && tail < nb - head && !FrameAreas(a.frames[na - 1 - tail], b.frames[nb - 1 - tail])) { map[na - 1 - tail] = nb - 1 - tail; tail++; }
+	const int n = na - head - tail, m = nb - head - tail;
+	if (n <= 0 || m <= 0) return map;
+	if ((long long)n * m > 250000) {   // far beyond real patterns: by index
+		for (int i = 0; i < std::min(n, m); i++) map[head + i] = head + i;
+		return map;
+	}
+	const int gap = 100;
+	const size_t w = (size_t)m + 1;
+	std::vector<int> cost(((size_t)n + 1) * w), pair((size_t)n * m);
+	for (int i = 0; i < n; i++)
+		for (int j = 0; j < m; j++) {
+			uint32_t areas = FrameAreas(a.frames[head + i], b.frames[head + j]);
+			int c = 0;
+			if (areas) { c = gap; for (; areas; areas &= areas - 1) c += 10; }   // at most 160: always below removed + added
+			pair[(size_t)i * m + j] = c;
+		}
+	// cost[i][j]: frames i.. of a against j.. of b
+	for (int i = n; i >= 0; i--)
+		for (int j = m; j >= 0; j--) {
+			int c = 0;
+			if (i == n) c = (m - j) * gap;
+			else if (j == m) c = (n - i) * gap;
+			else c = std::min({pair[(size_t)i * m + j] + cost[(i + 1) * w + j + 1], gap + cost[(i + 1) * w + j], gap + cost[i * w + j + 1]});
+			cost[i * w + j] = c;
+		}
+	for (int i = 0, j = 0; i < n && j < m;) {
+		const int c = cost[i * w + j];
+		if (c == pair[(size_t)i * m + j] + cost[(i + 1) * w + j + 1]) { map[head + i] = head + j; i++; j++; }
+		else if (c == gap + cost[(i + 1) * w + j]) i++;
+		else j++;
+	}
+	return map;
+}
+
 const Sequence& EmptySeq() { static const Sequence e; return e; }
 const Frame& EmptyFrame() { static const Frame e; return e; }
 } // namespace
+
+int PatternDiff::mineFrame(int other) const
+{
+	if (other < 0) return -1;
+	for (int i = 0; i < (int)otherOf.size(); i++) if (otherOf[i] == other) return i;
+	return -1;
+}
 
 bool ComparePattern(const Sequence* mine, const Sequence* other, int index, PatternDiff* out)
 {
@@ -343,18 +400,18 @@ bool ComparePattern(const Sequence* mine, const Sequence* other, int index, Patt
 	Sink hs;
 	VisitHeader(hs, a, b);
 	d.areas = hs.areas;
-	const int common = std::min(d.framesMine, d.framesOther), most = std::max(d.framesMine, d.framesOther);
-	for (int f = 0; f < most; f++) {
-		FrameDiff fd; fd.frame = f;
-		if (f >= common) fd.areas = aFrameCount;
-		else {
-			Sink s;
-			VisitFrame(s, a.frames[f], b.frames[f]);
-			fd.areas = s.areas;
-		}
-		if (fd.areas) { d.areas |= fd.areas; d.frames.push_back(fd); }
+	d.otherOf = AlignFrames(a, b);
+	auto add = [&](int f, int o, uint32_t areas) { if (areas) { d.areas |= areas; d.frames.push_back({f, o, areas}); } };
+	int nextOther = 0;
+	auto removedUpTo = [&](int end) { for (; nextOther < end; nextOther++) { d.framesRemoved++; add(-1, nextOther, aFrameCount); } };
+	for (int f = 0; f < d.framesMine; f++) {
+		const int o = d.otherOf[f];
+		if (o < 0) { d.framesAdded++; add(f, -1, aFrameCount); continue; }
+		removedUpTo(o);
+		nextOther = o + 1;
+		add(f, o, FrameAreas(a.frames[f], b.frames[o]));
 	}
-	if (d.framesMine != d.framesOther) d.areas |= aFrameCount;
+	removedUpTo(d.framesOther);
 	if (!hasB) d.kind = Kind::Added;
 	else if (!hasA) d.kind = Kind::Removed;
 	else d.kind = d.areas ? Kind::Changed : Kind::Same;
@@ -399,7 +456,8 @@ std::string Describe(const PatternDiff& d, const char* (*tr)(const char*))
 	}
 	if (d.areas & aFrameCount) {
 		if (!s.empty()) s += "; ";
-		snprintf(b, sizeof b, tr("frame count %d -> %d"), d.framesOther, d.framesMine);
+		if (d.framesMine != d.framesOther) snprintf(b, sizeof b, tr("frame count %d -> %d"), d.framesOther, d.framesMine);
+		else snprintf(b, sizeof b, tr("%d frames added, %d removed"), d.framesAdded, d.framesRemoved);
 		s += b;
 	}
 	if (d.areas & aHeader) {
@@ -425,25 +483,27 @@ std::vector<FieldDiff> FrameFields(const Frame* mine, const Frame* other)
 	return out;
 }
 
-bool RevertField(Sequence& mine, const Sequence* other, int frame, uint32_t area, const std::string& field)
+bool RevertField(Sequence& mine, const Sequence* other, int frame, uint32_t area, const std::string& field, int otherFrame)
 {
+	if (otherFrame == -2) otherFrame = frame;
 	Sink s; s.target = &field;
 	if (area == aHeader) {
 		VisitHeader(s, mine, other ? *other : EmptySeq());
 		return s.applied;
 	}
-	if (!other || frame < 0 || frame >= (int)mine.frames.size() || frame >= (int)other->frames.size()) return false;
-	VisitFrame(s, mine.frames[frame], other->frames[frame]);
+	if (!other || frame < 0 || otherFrame < 0 || frame >= (int)mine.frames.size() || otherFrame >= (int)other->frames.size()) return false;
+	VisitFrame(s, mine.frames[frame], other->frames[otherFrame]);
 	return s.applied;
 }
 
-bool RevertFrame(Sequence& mine, const Sequence* other, int frame)
+bool RevertFrame(Sequence& mine, const Sequence* other, int frame, int otherFrame)
 {
-	if (!other || frame < 0 || frame >= (int)mine.frames.size() || frame >= (int)other->frames.size()) return false;
+	if (otherFrame == -2) otherFrame = frame;
+	if (!other || frame < 0 || otherFrame < 0 || frame >= (int)mine.frames.size() || otherFrame >= (int)other->frames.size()) return false;
 	Sink s;
-	VisitFrame(s, std::as_const(mine.frames[frame]), other->frames[frame]);
+	VisitFrame(s, std::as_const(mine.frames[frame]), other->frames[otherFrame]);
 	if (!s.areas) return false;
-	mine.frames[frame] = other->frames[frame];
+	mine.frames[frame] = other->frames[otherFrame];
 	return true;
 }
 

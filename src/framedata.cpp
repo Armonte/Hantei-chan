@@ -127,11 +127,11 @@ bool FrameData::load(const char *filename, bool patch, bool fillOnly) {
 #define VAL(X) ((const char*)&X)
 #define PTR(X) ((const char*)X)
 
-// Hitbox cleanup applied to the *written* data only: degenerate boxes are
-// dropped and inverted boxes are fixed -- but only boxes created or edited in
-// this session. Boxes exactly as loaded are game data and are written as they
-// are: MBTL chr016 (Powered Ciel) p6 f6 and p25 f2-3 have inverted attack
-// boxes, and "fixing" them moved the box on every save. Returns true if
+// Hitbox cleanup applied to the *written* data only: all-zero (empty) boxes
+// created or edited in this session are dropped. Boxes exactly as loaded are
+// game data and are written as they are, and so are inverted boxes: MBTL
+// chr016 (Powered Ciel) p6 f6 and p25 f2-3 and several MBAACC files have
+// them, and "fixing" them changed the file (#160). Returns true if
 // anything would change.
 static bool BoxIsAsLoaded(const Frame &frame, int loc, const Hitbox &box)
 {
@@ -149,7 +149,7 @@ static bool SequenceNeedsBoxFix(const Sequence &seq)
 		const Hitbox &box = it.second;
 		if(BoxIsAsLoaded(frame, it.first, box))
 			continue;
-		if(box.xy[0] >= box.xy[2] || box.xy[1] >= box.xy[3])
+		if(box.isNull())
 			return true;
 	}
 	return false;
@@ -166,21 +166,13 @@ static void FixBoxesForSave(Sequence &seq)
 			++it;
 			continue;
 		}
-		//Delete degenerate boxes when exporting.
-		if( (box.xy[0] == box.xy[2]) ||
-			(box.xy[1] == box.xy[3]) )
-		{
+		// An all-zero box is an empty slot. Everything else is written as it is: the game sorts the corners itself
+		// (Hitbox_TransformCoordinatesToScreen, MBAA.exe 0x419630) and vanilla data has inverted boxes (#160).
+		// Boxes drawn with the mouse are ordered when the drag ends (BoxPane::BoxEnd).
+		if(box.isNull())
 			frame.hitboxes.erase(it++);
-		}
 		else
-		{
-			//Fix inverted boxes drawn backwards in the editor.
-			if(box.xy[0] > box.xy[2])
-				std::swap(box.xy[0], box.xy[2]);
-			if(box.xy[1] > box.xy[3])
-				std::swap(box.xy[1], box.xy[3]);
 			++it;
-		}
 	}
 }
 

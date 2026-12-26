@@ -627,6 +627,13 @@ int SelfTest()
 		CHECK(described4.release && described4.state == 10 && described4.vector == 36, "EF4 release retains its explicit target state (unlike EF14)");
 	}
 	{
+		Frame_EF ef{}; int x=-1,y=-1;   // position tool (#161)
+		ef.type=2; ef.number=26;
+		CHECK(preview::SpawnOffsetSlots(ef,x,y) && x==0 && y==1,"placed type 2 effect has X/Y in p1/p2");
+		ef.number=261;
+		CHECK(!preview::SpawnOffsetSlots(ef,x,y),"type 2 effect without a position has no handle");
+	}
+	{
 		FrameData routes; routes.initEmpty(); preview::PreviewSim sim;
 		AddFrame(routes,250,2,2,0,0); // state 0 loops, leaving states 1/2 disconnected
 		auto& entry=AddFrame(routes,250,2,1); AddEF(entry,1,251,{20,-10,0,0});
@@ -634,6 +641,8 @@ int SelfTest()
 		auto ro=opt; ro.horizonTicks=60;
 		auto found=preview::DiscoverRoutes(&routes,nullptr,250,ro);
 		CHECK(found.size()==2 && found[0].start==0 && found[0].bounded && found[1].start==1 && found[1].states==2 && !found[1].bounded,"discovery covers disconnected states and bounds cycles");
+		CHECK(found[0].visits(0) && !found[0].visits(1) && found[1].visits(1) && found[1].visits(2) && !found[1].visits(3),"routes list the states they visit");
+		CHECK(preview::RouteStartFor(found,0)==0 && preview::RouteStartFor(found,2)==1 && preview::RouteStartFor({},2)==2,"an inspected state picks a route that visits it");
 		ro.rootStartState=1; sim.setInputs(&routes,nullptr,250,ro); sim.getStateAt(1,st);
 		CHECK(st.root() && st.root()->frame==1 && ByPattern(st,251),"fresh route executes entry effects with shared actor simulator");
 		sim.getStateAt(4,st); sim.getStateAt(1,st);

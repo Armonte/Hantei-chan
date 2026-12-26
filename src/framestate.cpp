@@ -906,6 +906,21 @@ preview::PreviewSim& FrameState::BindPreviewSim(FrameData* mainData, FrameData* 
 	o.uniPlacement = mainData && mainData->usesUniFormat();
 	preview::ApplyRoundStartStandIn(o);   // no real opponent/camera: round-start stand-in (approximation)
 	previewSim->setInputs(mainData, effectData, pattern, o, scriptSchedule);
+	// Inspecting a state the current path never reaches (e.g. the uncharged branch of a chargeable move): switch to a
+	// path that does, so the spawned patterns shown belong to that state (#157). Checked once per state / data version.
+	if(authoredInspection && !o.authoredRoot && routeSeq && frame>=0 && frame<int(routeSeq->frames.size()) &&
+		(routeChecked.pattern!=pattern || routeChecked.frame!=frame || routeChecked.version!=version)) {
+		routeChecked.pattern=pattern; routeChecked.frame=frame; routeChecked.version=version;
+		if(previewSim->firstTickOfRootFrame(frame)<0) {
+			auto all=o; all.rootStartState=0;
+			const int start=preview::RouteStartFor(discoveredRoutes.empty()?preview::DiscoverRoutes(mainData,effectData,pattern,all):discoveredRoutes,frame);
+			if(start!=routeStart) {
+				routeStart=start; o.rootStartState=start;
+				previewSim->setInputs(mainData, effectData, pattern, o, scriptSchedule);
+				HC_LOG_DEBUG("timeline auto path pattern={} state={} start={}",pattern,frame,start);
+			}
+		}
+	}
 	return *previewSim;
 }
 

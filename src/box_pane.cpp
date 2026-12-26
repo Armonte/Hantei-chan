@@ -136,10 +136,27 @@ void BoxPane::BoxStart(int x, int y)
 
 			dragxy[0] = box.xy[0];
 			dragxy[1] = box.xy[1];
+			boxDrag = {true, currState.pattern, currState.frame, currentBox};
 
 			markModified();
 		}
 	}
+}
+
+void BoxPane::BoxEnd()
+{
+	if(!boxDrag.active) return;
+	const auto d = boxDrag;
+	boxDrag.active = false;
+	auto seq = frameData->get_sequence(d.pattern);
+	if(!seq || d.frame < 0 || d.frame >= (int)seq->frames.size()) return;
+	auto &boxes = seq->frames[d.frame].hitboxes;
+	auto it = boxes.find(d.box);
+	if(it == boxes.end()) return;
+	it->second.orderCorners();
+	const int *xy = it->second.xy;
+	if(xy[0] == xy[2] || xy[1] == xy[3]) boxes.erase(it);
+	markModified();
 }
 
 void BoxPane::BoxDrag(int x, int y)
@@ -364,11 +381,13 @@ void BoxPane::Draw()
 			}
 			if(grid.Button(LBL("Copy params")))
 			{
-				currState.copied->box = boxes[currentBox];
+				const auto it = boxes.find(currentBox);   // operator[] would create the box
+				currState.copied->box = it != boxes.end() ? it->second : Hitbox{};
 			}
 			if(grid.Button(LBL("Paste params")))
 			{
-				boxes[currentBox] = currState.copied->box;
+				if(currState.copied->box.isNull()) boxes.erase(currentBox);
+				else boxes[currentBox] = currState.copied->box;
 				frameData->mark_modified(currState.pattern);
 				markModified();
 			}
@@ -401,14 +420,19 @@ void BoxPane::Draw()
 				render->highLightN = -1;
 			if(showManualControls)
 			{
+			// Edited on a copy: showing the fields must not create the box, and with it the frame's attack data (#155).
+			// Setting every value to 0 removes the box.
 			const int step = 1;
-			if(im::InputScalarN(LBL("Top left"), ImGuiDataType_S32, boxes[currentBox].xy, 2, &step, NULL, "%d", 0))
+			const auto it = boxes.find(currentBox);
+			Hitbox box = it != boxes.end() ? it->second : Hitbox{};
+			bool edited = im::InputScalarN(LBL("Top left"), ImGuiDataType_S32, box.xy, 2, &step, NULL, "%d", 0);
+			edited |= im::InputScalarN(LBL("Bottom right"), ImGuiDataType_S32, box.xy+2, 2, &step, NULL, "%d", 0);
+			if(it == boxes.end()) im::TextDisabled("%s", TXT("No box in this slot. Enter a value to create it."));
+			else im::TextDisabled("%s", TXT("All values 0 removes the box."));
+			if(edited)
 			{
-				frameData->mark_modified(currState.pattern);
-				markModified();
-			}
-			if(im::InputScalarN(LBL("Bottom right"), ImGuiDataType_S32, boxes[currentBox].xy+2, 2, &step, NULL, "%d", 0))
-			{
+				if(box.isNull()) boxes.erase(currentBox);
+				else boxes[currentBox] = box;
 				frameData->mark_modified(currState.pattern);
 				markModified();
 			}

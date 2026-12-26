@@ -115,11 +115,11 @@ inline void AsDisplay(Frame_AS *as, FrameData *frameData = nullptr, int patternI
 		if (ui::BeginInspectorTable("##state_options",5)) {
 			const char* names[]={"Stance","Invincibility","Counterhit","Cancel normal","Cancel special"};
 			for(const char* name:names) {im::TableNextColumn();im::TextUnformatted(TXT(name));}
-			im::TableNextColumn();im::SetNextItemWidth(-FLT_MIN);if(i18n::Combo("##stance",&as->stanceState,stateList,IM_ARRAYSIZE(stateList))) markModified();
-			im::TableNextColumn();im::SetNextItemWidth(-FLT_MIN);if(i18n::Combo("##invul",&as->invincibility,invulList,IM_ARRAYSIZE(invulList))) markModified();
-			im::TableNextColumn();im::SetNextItemWidth(-FLT_MIN);if(i18n::Combo("##counter",&as->counterType,counterList,IM_ARRAYSIZE(counterList))) markModified();
-			im::TableNextColumn();im::SetNextItemWidth(-FLT_MIN);if(i18n::Combo("##normal",&as->cancelNormal,cancelList,IM_ARRAYSIZE(cancelList))) markModified();
-			im::TableNextColumn();im::SetNextItemWidth(-FLT_MIN);if(i18n::Combo("##special",&as->cancelSpecial,cancelList,IM_ARRAYSIZE(cancelList))) markModified();
+			im::TableNextColumn();im::SetNextItemWidth(-FLT_MIN);if(ui::WheelCombo("##stance",&as->stanceState,stateList,IM_ARRAYSIZE(stateList))) markModified();
+			im::TableNextColumn();im::SetNextItemWidth(-FLT_MIN);if(ui::WheelCombo("##invul",&as->invincibility,invulList,IM_ARRAYSIZE(invulList))) markModified();
+			im::TableNextColumn();im::SetNextItemWidth(-FLT_MIN);if(ui::WheelCombo("##counter",&as->counterType,counterList,IM_ARRAYSIZE(counterList))) markModified();
+			im::TableNextColumn();im::SetNextItemWidth(-FLT_MIN);if(ui::WheelCombo("##normal",&as->cancelNormal,cancelList,IM_ARRAYSIZE(cancelList))) markModified();
+			im::TableNextColumn();im::SetNextItemWidth(-FLT_MIN);if(ui::WheelCombo("##special",&as->cancelSpecial,cancelList,IM_ARRAYSIZE(cancelList))) markModified();
 			im::EndTable();
 		}
 	} else {
@@ -130,19 +130,19 @@ inline void AsDisplay(Frame_AS *as, FrameData *frameData = nullptr, int patternI
 		if(im::Checkbox(ui::FormRow(LBL("Player can move")), &as->canMove)) {
 			markModified();
 		}
-		if(i18n::Combo(ui::FormRow(LBL("State")), &as->stanceState, stateList, IM_ARRAYSIZE(stateList))) {
+		if(ui::WheelCombo(ui::FormRow(LBL("State")), &as->stanceState, stateList, IM_ARRAYSIZE(stateList))) {
 			markModified();
 		}
-		if(i18n::Combo(ui::FormRow(LBL("Invincibility")), &as->invincibility, invulList, IM_ARRAYSIZE(invulList))) {
+		if(ui::WheelCombo(ui::FormRow(LBL("Invincibility")), &as->invincibility, invulList, IM_ARRAYSIZE(invulList))) {
 			markModified();
 		}
-		if(i18n::Combo(ui::FormRow(LBL("Counterhit")), &as->counterType, counterList, IM_ARRAYSIZE(counterList))) {
+		if(ui::WheelCombo(ui::FormRow(LBL("Counterhit")), &as->counterType, counterList, IM_ARRAYSIZE(counterList))) {
 			markModified();
 		}
-		if(i18n::Combo(ui::FormRow(LBL("Cancel normal")), &as->cancelNormal, cancelList, IM_ARRAYSIZE(cancelList))) {
+		if(ui::WheelCombo(ui::FormRow(LBL("Cancel normal")), &as->cancelNormal, cancelList, IM_ARRAYSIZE(cancelList))) {
 			markModified();
 		}
-		if(i18n::Combo(ui::FormRow(LBL("Cancel special")), &as->cancelSpecial, cancelList, IM_ARRAYSIZE(cancelList))) {
+		if(ui::WheelCombo(ui::FormRow(LBL("Cancel special")), &as->cancelSpecial, cancelList, IM_ARRAYSIZE(cancelList))) {
 			markModified();
 		}
 		ui::EndLabelForm();

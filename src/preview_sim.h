@@ -300,7 +300,7 @@ const char* EventKindName(EventKind k);
 // ---------------------------------------------------------------------------
 
 // Parameter slots holding an EF's X/Y offset, for position-type EFs
-// (1/101/1000, 8/108, 11/111, 3). False for other EF types.
+// (1/101/1000, 8/108, 11/111, 3, MBAACC 2/10002). False for other EF types.
 bool SpawnOffsetSlots(const Frame_EF& ef, int& xParam, int& yParam);
 
 // Flagset slots of a spawn EF (0 when the type has none, e.g. EF3).
@@ -320,7 +320,13 @@ struct SpawnPlacement {
 SpawnPlacement ResolveSpawnPlacement(const Options& o, const SimActor& spawner,
                                      bool spawnerFrameUsesPat, int flagset1, int flagset2);
 
-struct DiscoveredRoute { int start=0,lastTick=0,states=0; bool bounded=false; };
+struct DiscoveredRoute {
+	int start=0,lastTick=0,states=0; bool bounded=false;
+	std::vector<bool> visited;   // per state: the route shows it
+	bool visits(int state) const { return state>=0 && state<int(visited.size()) && visited[state]; }
+};
+// Start state of the route to show an inspected state in: the first route that visits it, else the state itself.
+int RouteStartFor(const std::vector<DiscoveredRoute>& routes,int state);
 std::vector<DiscoveredRoute> DiscoverRoutes(FrameData* mainData,FrameData* effects,int pattern,Options options);
 } // namespace preview
 

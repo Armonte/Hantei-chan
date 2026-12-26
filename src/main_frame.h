@@ -398,6 +398,7 @@ private:
 	std::unique_ptr<sqedit::ScriptPanel> scriptPanel;
 	sysconst::Window sysConstWindow; // Tools > System constants (_type.txt / vector.txt)
 	winquote::Window winQuoteWindow; // Tools > Win quotes (story\battle\*_win.txt)
+	sebrowse::Window sePreview;      // Effect 9 "Play sound" (its own archives: seWindow keeps its game and edits)
 	sebrowse::Window seWindow;       // Tools > Sound effects (SeList / se\battle_se)
 	stagecard::Window stageCardWindow; // Tools > Stage card
 	// Script -> HA6 links (Squirrel P4): the character a script folder belongs to (opening its _0.txt when

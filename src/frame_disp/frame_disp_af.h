@@ -86,7 +86,7 @@ inline void AfDisplay(Frame_AF *af, int &selectedLayer, FrameData *frameData = n
 	if (addLayer) {
 		// Add new layer with default values
 		Layer_Type newLayer = {};
-		newLayer.spriteId = -1;
+		newLayer.spriteId = uni ? -1 : 0;   // -1 (no sprite) crashes MBAACC (#152)
 		newLayer.usePat = false;
 		newLayer.rgba[0] = newLayer.rgba[1] = newLayer.rgba[2] = newLayer.rgba[3] = 1.0f;
 		newLayer.scale[0] = newLayer.scale[1] = 1.0f;
@@ -156,6 +156,8 @@ inline void AfDisplay(Frame_AF *af, int &selectedLayer, FrameData *frameData = n
 		const char* spriteId=ui::FormRow(LBL("Sprite"));
 		if(gSettings.compactUi) im::SetNextItemWidth(ui::Em(7));
 		if(im::InputInt(spriteId, &layer.spriteId)) {
+			// Only the multi-layer games skip sprite -1; MBAACC reads before its sprite table and crashes (#152).
+			if(!uni && layer.spriteId < 0) layer.spriteId = 0;
 			markModified();
 		}
 		if(gSettings.compactUi) {im::SameLine();ui::RowLabel("Use .pat");im::SameLine();}
@@ -314,6 +316,19 @@ inline void AfDisplay(Frame_AF *af, int &selectedLayer, FrameData *frameData = n
 		}
 		if(im::IsItemHovered()) Tooltip("Apply landing frame to a range of frames");
 
+		if(AniFlagBitLabel(game, 0)) {   // #154
+			im::SameLine();
+			if(im::SmallButton(LBL("Set Flag All"))) {
+				if(auto seq = frameData->get_sequence(patternIndex)) {
+					const unsigned land = af->aniFlag & 1u;
+					for(auto& f : seq->frames) f.AF.aniFlag = (f.AF.aniFlag & ~1u) | land;
+					frameData->mark_modified(patternIndex);
+					markModified();
+				}
+			}
+			if(im::IsItemHovered()) Tooltip("Copy this frame's \"Land to pattern\" animation flag (on or off) to all frames in pattern");
+		}
+
 		// Range popup
 		if(im::BeginPopup("LandingFrameRange")) {
 			auto seq = frameData->get_sequence(patternIndex);
@@ -404,6 +419,32 @@ if(im::InputInt(ui::FormRow(LBL("Z-Priority")), &af->priority, 0, 0)) {
 		markModified();
 	}
 	if(im::IsItemHovered()) Tooltip("Paste offset, rotation, scale, color, blend mode, and interpolation");
+	// One property of the copied transforms, onto this frame (#153).
+	im::SameLine(0, 2.f);
+	if(im::ArrowButtonEx("##pasteOneTransform", ImGuiDir_Down, ImVec2(im::GetTextLineHeight(), im::GetTextLineHeight()))) im::OpenPopup("##pasteOneTransformMenu");
+	if(im::IsItemHovered()) Tooltip("Paste only one of the copied properties onto this frame");
+	if(im::BeginPopup("##pasteOneTransformMenu")) {
+		if(im::MenuItem(LBL("Paste offset (X/Y)"))) {
+			layer.offset_x = copiedTransformLayer.offset_x;
+			layer.offset_y = copiedTransformLayer.offset_y;
+			markModified();
+		}
+		if(im::MenuItem(LBL("Paste rotation"))) {
+			memcpy(layer.rotation, copiedTransformLayer.rotation, sizeof(layer.rotation));
+			if (uni) layer.afrt = copiedTransformAFRT; else af->AFRT = copiedTransformAFRT;
+			markModified();
+		}
+		if(im::MenuItem(LBL("Paste scale"))) {
+			memcpy(layer.scale, copiedTransformLayer.scale, sizeof(layer.scale));
+			markModified();
+		}
+		if(im::MenuItem(LBL("Paste color & blend"))) {
+			layer.blend_mode = copiedTransformLayer.blend_mode;
+			memcpy(layer.rgba, copiedTransformLayer.rgba, sizeof(layer.rgba));
+			markModified();
+		}
+		im::EndPopup();
+	}
 
 	};
 
@@ -444,16 +485,16 @@ if(im::InputInt(ui::FormRow(LBL("Z-Priority")), &af->priority, 0, 0)) {
 			for(int i=0;i<3;++i) im::TableSetupColumn("##axis",ImGuiTableColumnFlags_WidthStretch);
 			im::TableSetupColumn("##tools",ImGuiTableColumnFlags_WidthFixed,ui::Em(7.5f));
 			im::TableNextRow();im::TableSetColumnIndex(0);ui::RowLabel("Position");
-			im::TableSetColumnIndex(1);ui::AxisLabel(0);im::DragInt("##x",&layer.offset_x);if(im::IsItemDeactivatedAfterEdit()) markModified();
-			im::TableSetColumnIndex(2);ui::AxisLabel(1);im::DragInt("##y",&layer.offset_y);if(im::IsItemDeactivatedAfterEdit()) markModified();
+			im::TableSetColumnIndex(1);ui::AxisLabel(0);im::DragInt("##x",&layer.offset_x);if(im::IsItemDeactivatedAfterEdit() || ui::WheelInt(&layer.offset_x)) markModified();
+			im::TableSetColumnIndex(2);ui::AxisLabel(1);im::DragInt("##y",&layer.offset_y);if(im::IsItemDeactivatedAfterEdit() || ui::WheelInt(&layer.offset_y)) markModified();
 			im::TableSetColumnIndex(3);ui::RowLabel("Interpolation");im::TableSetColumnIndex(4);im::SetNextItemWidth(-FLT_MIN);
 			im::BeginDisabled(templateLocked);if(i18n::Combo("##interp",&af->interpolationType,interpolationList,IM_ARRAYSIZE(interpolationList))) markModified();im::EndDisabled();
 			im::BeginDisabled(templateLocked);
 			im::TableNextRow();im::TableSetColumnIndex(0);ui::RowLabel("Rot");
-			for(int axis=0;axis<3;++axis) {im::TableSetColumnIndex(axis+1);im::PushID(axis);ui::AxisLabel(axis);im::DragFloat("##rot",&layer.rotation[axis],.005f);if(im::IsItemDeactivatedAfterEdit()) markModified();im::PopID();}
+			for(int axis=0;axis<3;++axis) {im::TableSetColumnIndex(axis+1);im::PushID(axis);ui::AxisLabel(axis);im::DragFloat("##rot",&layer.rotation[axis],.005f);if(im::IsItemDeactivatedAfterEdit() || ui::WheelFloat(&layer.rotation[axis],.25f)) markModified();im::PopID();}
 			im::TableSetColumnIndex(4);copyTransforms();
 			im::TableNextRow();im::TableSetColumnIndex(0);ui::RowLabel("Scale");
-			for(int axis=0;axis<2;++axis) {im::TableSetColumnIndex(axis+1);im::PushID(axis);ui::AxisLabel(axis);im::DragFloat("##scale",&layer.scale[axis],.1f);if(im::IsItemDeactivatedAfterEdit()) markModified();im::PopID();}
+			for(int axis=0;axis<2;++axis) {im::TableSetColumnIndex(axis+1);im::PushID(axis);ui::AxisLabel(axis);im::DragFloat("##scale",&layer.scale[axis],.1f);if(im::IsItemDeactivatedAfterEdit() || ui::WheelFloat(&layer.scale[axis],.1f)) markModified();im::PopID();}
 			im::TableSetColumnIndex(4);pasteTransforms();
 			im::TableNextRow();im::TableSetColumnIndex(0);ui::RowLabel("Color");im::TableSetColumnIndex(1);
 			const float colorWidth=im::GetCurrentTable()->Columns[4].MinX-im::GetCursorScreenPos().x-im::GetStyle().ItemSpacing.x;
@@ -475,11 +516,11 @@ if(im::InputInt(ui::FormRow(LBL("Z-Priority")), &af->priority, 0, 0)) {
 
 	if(ui::BeginPropertyForm("##af_offset", lw, gSettings.compactUi, 3, ui::Em(9))) {
 		im::DragInt(ui::FormRow("X"), &layer.offset_x);
-		if(im::IsItemDeactivatedAfterEdit()) {
+		if(im::IsItemDeactivatedAfterEdit() || ui::WheelInt(&layer.offset_x)) {
 			markModified();
 		}
 		im::DragInt(ui::FormRow("Y"), &layer.offset_y);
-		if(im::IsItemDeactivatedAfterEdit()) {
+		if(im::IsItemDeactivatedAfterEdit() || ui::WheelInt(&layer.offset_y)) {
 			markModified();
 		}
 		if (gSettings.compactUi) {
@@ -503,11 +544,11 @@ if(im::InputInt(ui::FormRow(LBL("Z-Priority")), &af->priority, 0, 0)) {
 	colorEdit(ui::FormRow(LBL("Color")));
 
 	ui::FormRow(LBL("Rot XYZ"));
-	if(ui::AxisFloats("rotation",layer.rotation,3,.005f)) {
+	if(ui::AxisFloats("rotation",layer.rotation,3,.005f,.25f)) {
 		markModified();
 	}
 	ui::FormRow(LBL("Scale"));
-	if(ui::AxisFloats("scale",layer.scale,2,.1f)) {
+	if(ui::AxisFloats("scale",layer.scale,2,.1f,.1f)) {
 		markModified();
 	}
 	ui::EndLabelForm();

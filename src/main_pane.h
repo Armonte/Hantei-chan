@@ -52,6 +52,7 @@ private:
 
 	// Range paste
 	int ranges[2] = {0, 0};
+	int pasteFramesAt = 0;   // "Paste before frame N"
 	bool rangeWindow = false;
 
 	// Landing frame tools

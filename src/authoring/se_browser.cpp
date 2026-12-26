@@ -7,7 +7,11 @@
 #include "../misc.h"       // sj2utf8 / utf82sj
 #include "../png_writer.h" // BrowseForFolderUtf8
 
+#define STB_VORBIS_HEADER_ONLY
+#include "../../third_party/stb_vorbis/stb_vorbis.c"
+
 #include <imgui.h>
+#include <imgui_internal.h> // ArrowButtonEx
 
 #include <windows.h>
 #include <mmsystem.h>
@@ -43,6 +47,28 @@ std::string Lower(std::string s)
 	std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 	return s;
 }
+
+// Ogg Vorbis bytes as a 16-bit PCM WAVE file.
+bool OggToWav(const std::vector<uint8_t>& ogg, std::vector<uint8_t>& wav)
+{
+	int channels = 0, rate = 0;
+	short* pcm = nullptr;
+	const int frames = stb_vorbis_decode_memory(ogg.data(), static_cast<int>(ogg.size()), &channels, &rate, &pcm);
+	if (frames <= 0 || channels <= 0 || !pcm) { free(pcm); return false; }
+	const uint32_t align = static_cast<uint32_t>(channels) * 2, len = static_cast<uint32_t>(frames) * align;
+	wav.resize(44 + len);
+	uint8_t* h = wav.data();
+	auto u32 = [&](int at, uint32_t v) { for (int i = 0; i < 4; i++) h[at + i] = static_cast<uint8_t>(v >> (8 * i)); };
+	auto u16 = [&](int at, uint32_t v) { for (int i = 0; i < 2; i++) h[at + i] = static_cast<uint8_t>(v >> (8 * i)); };
+	std::memcpy(h, "RIFF", 4); u32(4, 36 + len); std::memcpy(h + 8, "WAVEfmt ", 8);
+	u32(16, 16); u16(20, 1); u16(22, channels); u32(24, rate); u32(28, rate * align); u16(32, align); u16(34, 16);
+	std::memcpy(h + 36, "data", 4); u32(40, len);
+	std::memcpy(h + 44, pcm, len);
+	free(pcm);
+	return true;
+}
+
+constexpr int kUniversalSounds = 200;   // LoadAllSoundEffects, MBAA.exe 0x4DDA10
 
 } // namespace
 
@@ -93,6 +119,54 @@ bool Window::readGameFile(const std::string& rel, std::vector<uint8_t>& out, std
 	return false;
 }
 
+bool Window::readSound(const std::string& stem, std::vector<uint8_t>& wav, std::string* rel, std::string* source) const
+{
+	std::vector<uint8_t> ogg;
+	if (readGameFile(stem + ".ogg", ogg, source)) {
+		if (rel) *rel = stem + ".ogg";
+		return OggToWav(ogg, wav);
+	}
+	if (rel) *rel = stem + ".wav";
+	return readGameFile(stem + ".wav", wav, source);
+}
+
+void Window::fillSlot(Slot& s) const
+{
+	std::vector<uint8_t> wav;
+	if (readSound(std::string("se/") + folder() + "/" + s.name, wav, &s.rel, &s.source)) s.info = InspectWav(wav);
+}
+
+std::string Window::playById(const std::string& gameDirUtf8, const std::string& characterFile, bool universal, int id)
+{
+	std::string err;
+	if (m_game != gameDirUtf8 || m_chars.empty()) {
+		if (!openGame(gameDirUtf8, &err)) return err;
+		open = false;
+	}
+	char key[16];
+	snprintf(key, sizeof key, "%03d", id);
+	std::string stem;
+	if (universal) {
+		if (id < 0 || id >= kUniversalSounds) return TXT("No such sound file.");
+		stem = std::string("se/normal_se/SE") + key;
+	} else {
+		// "arc_0.txt" -> the longest SeList name that starts it ("arc")
+		const std::string file = Lower(fs::u8path(characterFile).filename().u8string());
+		int best = -1;
+		for (size_t i = 0; i < m_chars.size(); i++) {
+			const std::string& c = m_chars[i];
+			if (file.compare(0, c.size(), c) != 0 || (file.size() > c.size() && file[c.size()] != '_' && file[c.size()] != '.')) continue;
+			if (best < 0 || c.size() > m_chars[best].size()) best = static_cast<int>(i);
+		}
+		if (best < 0) return TXT("No SeList for this character in the game folder.");
+		if (m_current != best) selectCharacter(static_cast<size_t>(best));
+		for (const auto& s : m_slots)
+			if (std::atoi(s.key.c_str()) == id) stem = "se/battle_se/" + s.name;
+		if (stem.empty()) return TXT("This sound ID is not in the character's SeList.");
+	}
+	return play(stem) ? std::string() : std::string(TXT("No such sound file."));
+}
+
 bool Window::openGame(const std::string& gameDirUtf8, std::string* error)
 {
 	const fs::path g = fs::u8path(gameDirUtf8);
@@ -126,6 +200,8 @@ bool Window::openGame(const std::string& gameDirUtf8, std::string* error)
 	if (m_outDir.empty()) m_outDir = gameDirUtf8;
 	m_chars.assign(names.begin(), names.end());
 	m_current = -1;
+	m_universal = false;
+	m_editRow = -1;
 	m_slots.clear();
 	open = true;
 	return true;
@@ -143,6 +219,19 @@ bool Window::selectCharacter(size_t i)
 	m_list = bg::TextIni();
 	m_list.LoadText(std::string(bytes.begin(), bytes.end()));
 	m_current = static_cast<int>(i);
+	m_universal = false;
+	m_editRow = -1;
+	rebuildSlots();
+	return true;
+}
+
+bool Window::selectUniversal()
+{
+	m_list = bg::TextIni();
+	m_listSource.clear();
+	m_current = -1;
+	m_universal = true;
+	m_editRow = -1;
 	rebuildSlots();
 	return true;
 }
@@ -150,6 +239,18 @@ bool Window::selectCharacter(size_t i)
 void Window::rebuildSlots()
 {
 	m_slots.clear();
+	if (m_universal) {
+		for (int i = 0; i < kUniversalSounds; i++) {
+			char key[16];
+			snprintf(key, sizeof key, "%03d", i);
+			Slot s;
+			s.key = key;
+			s.name = std::string("SE") + key;
+			fillSlot(s);
+			m_slots.push_back(std::move(s));
+		}
+		return;
+	}
 	static const std::regex slot(R"(^\s*(\d+)\s*=\s*([^\s/]+))");
 	std::istringstream in(m_list.Text());
 	std::string line;
@@ -165,20 +266,18 @@ void Window::rebuildSlots()
 		s.name = m[2].str();
 		std::string c;
 		if (m_list.GetComment("SeList", s.key, c)) s.comment = sj2utf8(c);
-		std::vector<uint8_t> wav;
-		if (readGameFile("se/battle_se/" + s.name + ".wav", wav, &s.source)) s.info = InspectWav(wav);
+		fillSlot(s);
 		m_slots.push_back(std::move(s));
 	}
 }
 
-void Window::play(const Slot& s)
+bool Window::play(const std::string& stem)
 {
 	std::vector<uint8_t> wav;
-	std::string src;
 	PlaySoundW(nullptr, nullptr, 0);
-	if (!readGameFile("se/battle_se/" + s.name + ".wav", wav, &src)) { m_status = TXT("No such sound file."); m_statusError = true; return; }
+	if (!readSound(stem, wav, nullptr, nullptr)) { m_status = TXT("No such sound file."); m_statusError = true; return false; }
 	m_playing = std::move(wav);
-	PlaySoundW(reinterpret_cast<LPCWSTR>(m_playing.data()), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+	return PlaySoundW(reinterpret_cast<LPCWSTR>(m_playing.data()), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT) != 0;
 }
 
 void Window::draw()
@@ -219,6 +318,10 @@ void Window::draw()
 	if (!m_status.empty()) ImGui::TextColored(m_statusError ? ImVec4(1, 0.45f, 0.4f, 1) : ImVec4(0.6f, 0.9f, 0.6f, 1), "%s", m_status.c_str());
 
 	ImGui::BeginChild("##sechars", ImVec2(ui::Px(160), 0), ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX);
+	if (!m_chars.empty() && ImGui::Selectable(LBL("Universal (normal_se)"), m_universal) && !m_universal) {
+		if (m_list.IsDirty()) { m_status = TXT("Save or revert the open file first."); m_statusError = true; }
+		else selectUniversal();
+	}
 	for (size_t i = 0; i < m_chars.size(); i++) {
 		if (ImGui::Selectable(m_chars[i].c_str(), static_cast<int>(i) == m_current)) {
 			if (m_list.IsDirty() && static_cast<int>(i) != m_current) { m_status = TXT("Save or revert the open file first."); m_statusError = true; }
@@ -228,8 +331,9 @@ void Window::draw()
 	ImGui::EndChild();
 	ImGui::SameLine();
 	ImGui::BeginChild("##seslots", ImVec2(0, 0));
-	if (m_current >= 0) {
-		ImGui::TextDisabled("%s_SeList.txt (%s), %zu %s", m_chars[m_current].c_str(), m_listSource.c_str(), m_slots.size(), TXT("slots"));
+	if (m_current >= 0 || m_universal) {
+		if (m_universal) ImGui::TextDisabled("se\\normal_se, %zu %s", m_slots.size(), TXT("slots"));
+		else ImGui::TextDisabled("%s_SeList.txt (%s), %zu %s", m_chars[m_current].c_str(), m_listSource.c_str(), m_slots.size(), TXT("slots"));
 		ImGui::SameLine();
 		if (m_list.IsDirty() && ImGui::SmallButton(LBL("Revert"))) selectCharacter(static_cast<size_t>(m_current));
 		ImGui::SameLine();
@@ -237,12 +341,13 @@ void Window::draw()
 		char f[64];
 		snprintf(f, sizeof f, "%s", m_filter.c_str());
 		if (ImGui::InputTextWithHint("##sefilter", TXT("filter"), f, sizeof f)) m_filter = f;
+		ImGui::TextDisabled("%s", m_universal ? TXT("Click a row to play it.") : TXT("Click a row to play it. Double click a file name or comment to edit it."));
 		std::string setKey, setName, setComment;
 		bool doName = false, doComment = false;
 		if (ImGui::BeginTable("##se", 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable)) {
 			ImGui::TableSetupScrollFreeze(0, 1);
 			ImGui::TableSetupColumn(TXT("Slot"), ImGuiTableColumnFlags_WidthFixed, 40);
-			ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 70);
+			ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize(LBL("Replace"), nullptr, true).x + ImGui::GetFrameHeight() * 2.f + ImGui::GetStyle().ItemSpacing.x + ImGui::GetStyle().FramePadding.x * 4.f);
 			ImGui::TableSetupColumn(TXT("File"), ImGuiTableColumnFlags_WidthFixed, 150);
 			ImGui::TableSetupColumn(TXT("Length"), ImGuiTableColumnFlags_WidthFixed, 60);
 			ImGui::TableSetupColumn(TXT("Peak"), ImGuiTableColumnFlags_WidthFixed, 70);
@@ -255,34 +360,48 @@ void Window::draw()
 				ImGui::PushID(static_cast<int>(i));
 				ImGui::TableNextRow();
 				ImGui::TableNextColumn();
-				ImGui::TextUnformatted(s.key.c_str());
+				// The whole row plays its sound (#165); a double click on the name / comment cell edits it.
+				const std::string stem = std::string("se/") + folder() + "/" + s.name;
+				ImGui::AlignTextToFramePadding();
+				if (ImGui::Selectable(s.key.c_str(), false, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap | ImGuiSelectableFlags_AllowDoubleClick,
+					ImVec2(0, ImGui::GetFrameHeight()))) {
+					const int column = ImGui::TableGetHoveredColumn();
+					if (!m_universal && ImGui::IsMouseDoubleClicked(0) && (column == 2 || column == 6)) { m_editRow = static_cast<int>(i); m_editColumn = column; m_editFocus = true; }
+					else if (!ImGui::IsMouseDoubleClicked(0) && !s.source.empty()) play(stem);
+				}
 				ImGui::TableNextColumn();
 				ImGui::BeginDisabled(s.source.empty());
-				if (ImGui::SmallButton(">")) play(s);
+				if (ImGui::ArrowButtonEx("##play", ImGuiDir_Right, ImVec2(ImGui::GetFrameHeight() * 2.f, ImGui::GetFrameHeight()))) play(stem);
 				ImGui::EndDisabled();
 				ImGui::SameLine();
-				if (ImGui::SmallButton(LBL("Replace"))) {
+				if (ImGui::Button(LBL("Replace"))) {
 					const std::string src = FileDialog(fileType::WAV);
 					std::vector<uint8_t> wav;
 					if (!src.empty() && ReadLoose(fs::u8path(src), wav)) {
 						if (!InspectWav(wav).ok) { m_status = TXT("Not a WAVE file."); m_statusError = true; }
 						else {
-							const fs::path out = fs::u8path(m_outDir) / "se" / "battle_se" / fs::u8path(s.name + ".wav");
+							const fs::path out = fs::u8path(m_outDir) / "se" / folder() / fs::u8path(s.name + ".wav");
 							std::error_code ec;
 							fs::create_directories(out.parent_path(), ec);
 							const bool ok = WriteFileAtomic(out.string().c_str(), wav.data(), wav.size());
 							m_status = ok ? std::string(TXT("Wrote")) + " " + out.u8string() : TXT("Save failed.");
 							m_statusError = !ok;
+							if (ok && s.rel.size() > 4 && s.rel.compare(s.rel.size() - 4, 4, ".ogg") == 0)
+								m_status += std::string(". ") + TXT("The game still plays this sound's .ogg: it reads .ogg before .wav.");
 							if (ok && fs::equivalent(fs::u8path(m_outDir), fs::u8path(m_game), ec)) rebuildSlots();
 						}
 					}
 				}
 				ImGui::TableNextColumn();
-				char nb[64];
-				snprintf(nb, sizeof nb, "%s", s.name.c_str());
-				ImGui::SetNextItemWidth(-1);
-				ImGui::InputText("##name", nb, sizeof nb, ImGuiInputTextFlags_CharsNoBlank);
-				if (ImGui::IsItemDeactivatedAfterEdit() && s.name != nb && nb[0]) { setKey = s.key; setName = nb; doName = true; }
+				if (m_editRow == static_cast<int>(i) && m_editColumn == 2) {
+					char nb[64];
+					snprintf(nb, sizeof nb, "%s", s.name.c_str());
+					ImGui::SetNextItemWidth(-1);
+					if (m_editFocus) { ImGui::SetKeyboardFocusHere(); m_editFocus = false; }
+					ImGui::InputText("##name", nb, sizeof nb, ImGuiInputTextFlags_CharsNoBlank);
+					if (ImGui::IsItemDeactivatedAfterEdit() && s.name != nb && nb[0]) { setKey = s.key; setName = nb; doName = true; }
+					if (ImGui::IsItemDeactivated()) m_editRow = -1;
+				} else ImGui::TextUnformatted(s.name.c_str());
 				ImGui::TableNextColumn();
 				if (s.info.ok) ImGui::Text("%.2f s", s.info.seconds);
 				else ImGui::TextColored(ImVec4(1, 0.45f, 0.4f, 1), "%s", s.source.empty() ? TXT("missing") : TXT("bad"));
@@ -295,11 +414,15 @@ void Window::draw()
 				ImGui::TableNextColumn();
 				ImGui::TextDisabled("%s", s.source.c_str());
 				ImGui::TableNextColumn();
-				char cb[256];
-				snprintf(cb, sizeof cb, "%s", s.comment.c_str());
-				ImGui::SetNextItemWidth(-1);
-				ImGui::InputText("##comment", cb, sizeof cb);
-				if (ImGui::IsItemDeactivatedAfterEdit() && s.comment != cb) { setKey = s.key; setComment = cb; doComment = true; }
+				if (m_editRow == static_cast<int>(i) && m_editColumn == 6) {
+					char cb[256];
+					snprintf(cb, sizeof cb, "%s", s.comment.c_str());
+					ImGui::SetNextItemWidth(-1);
+					if (m_editFocus) { ImGui::SetKeyboardFocusHere(); m_editFocus = false; }
+					ImGui::InputText("##comment", cb, sizeof cb);
+					if (ImGui::IsItemDeactivatedAfterEdit() && s.comment != cb) { setKey = s.key; setComment = cb; doComment = true; }
+					if (ImGui::IsItemDeactivated()) m_editRow = -1;
+				} else ImGui::TextUnformatted(s.comment.c_str());
 				ImGui::PopID();
 			}
 			ImGui::EndTable();
