@@ -20,14 +20,14 @@ void MainFrame::OpenStateTransfer(CharacterView* view) {
 }
 void MainFrame::PreviewStateTransfer() {
     auto& w=m_stateTransfer; auto* view=findViewById(w.view);
-    if(!view || view->getCharacter()->frameData.game()!=Ha6Game::MBAACC) {w.ready=false; w.message="Source view closed or unsupported."; return;}
+    if(!view || !view->getCharacter() || view->getCharacter()->frameData.game()!=Ha6Game::MBAACC) {w.ready=false; w.message="Source view closed or unsupported."; return;}
     auto& fd=view->getCharacter()->frameData;
     w.plan=statetransfer::Preview(fd.m_sequences,w.request); w.version=fd.dataVersion;
     w.ready=w.plan.error.empty(); w.message=w.plan.error; TraceStateTransfer("preview");
 }
 bool MainFrame::ApplyStateTransfer() {
     auto& w=m_stateTransfer; auto* view=findViewById(w.view);
-    if(!view || !w.ready || view->getCharacter()->frameData.dataVersion!=w.version) {
+    if(!view || !view->getCharacter() || !w.ready || view->getCharacter()->frameData.dataVersion!=w.version) {
         w.ready=false; w.message="Document changed; preview again."; TraceStateTransfer("stale"); return false;
     }
     auto* ch=view->getCharacter(); auto& fd=ch->frameData; auto& undo=ch->undoManager;
@@ -52,7 +52,7 @@ void MainFrame::DrawStateTransfer() {
     ui::FitNextWindow(680,560);
     if(!ImGui::Begin("State property transfer",&w.open,ImGuiWindowFlags_NoDocking)) {ImGui::End(); return;}
     if(ImGui::IsWindowAppearing()) TraceStateTransfer("window");
-    if(!view || view->getCharacter()->frameData.game()!=Ha6Game::MBAACC) {
+    if(!view || !view->getCharacter() || view->getCharacter()->frameData.game()!=Ha6Game::MBAACC) {
         ImGui::TextWrapped("The owning character view was closed. Reopen this tool from the desired tab.");
         ImGui::End(); return;
     }

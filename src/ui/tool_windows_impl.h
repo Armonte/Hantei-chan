@@ -806,7 +806,7 @@ static std::vector<std::string>& OpponentCyclePool(FrameState& st)
 
 void MainFrame::RefreshOpponentRoster(CharacterView* view)
 {
-	if(!view || view->getCharacter()->frameData.game()!=Ha6Game::MBAACC) return;
+	if(!view || !view->getCharacter() || view->getCharacter()->frameData.game()!=Ha6Game::MBAACC) return;   // a stage tab has no character
 	auto& st=view->getState();
 	namespace fs=std::filesystem;
 	const auto source=fs::u8path(view->getCharacter()->getTopHA6Path());
@@ -834,7 +834,7 @@ void MainFrame::RefreshOpponentRoster(CharacterView* view)
 
 bool MainFrame::SelectOpponent(CharacterView* view,const std::string& path)
 {
-	if(!view || path.empty()) return false;
+	if(!view || !view->getCharacter() || path.empty()) return false;
 	if(view->getState().opponentFailedPath==path) return false;
 	bool live=false;
 	for(auto& ch:characters) if(viewrender::SameOpponentPath(ch->getTopHA6Path(),path) || viewrender::SameOpponentPath(ch->getTxtPath(),path)) live=true;
@@ -868,7 +868,7 @@ void MainFrame::drawOpponentWindow()
 {
 	// Preview enablement must work independently of whether settings are open,
 	// including another tab or detached view. Loading stays outside render passes.
-	for(auto& v:views) if(v->getState().opponentEnabled) {
+	for(auto& v:views) if(v->getCharacter() && v->getState().opponentEnabled) {
 		RefreshOpponentRoster(v.get()); auto& s=v->getState();
 		if(s.opponentReleaseVectors && !vectors.loaded && !s.opponentVectorLoadTried) {
 			s.opponentVectorLoadTried=true;
@@ -883,6 +883,7 @@ void MainFrame::drawOpponentWindow()
 	}
 	auto* view=m_opponentSettingsView?findViewById(m_opponentSettingsView):getToolView();
 	if(!view) { m_showOpponent=false; return; }
+	if(!view->getCharacter()) return;   // stage tab: runs every frame, window open or not; the window is back with a character tab
 	RefreshOpponentRoster(view);
 	auto& st=view->getState();
 	if(st.opponentEnabled && st.opponentTargetPath.empty() && !st.opponentRoster.empty()) SelectOpponent(view,st.opponentRoster.front());

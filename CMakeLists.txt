@@ -1261,6 +1261,9 @@ add_test(NAME han2_pacselftest COMMAND han2tool pacselftest build/pacselftest_ou
 add_test(NAME sysconst COMMAND sysconst_test build/sysconst_test_out C:/dev/hantei-chan/gamedata/mbaacc_ref/vanilla_0002 C:/games/mbaacc/story/battle WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 # --headless view export (hidden window, FBO readback): PNG size + checksum stability, batch == single shot
 add_test(NAME headless_export COMMAND bash tools/ui/headless_ctest.sh $<TARGET_FILE:gonptechan> tests/fixtures/headless/chr000.ha6 "${CMAKE_BINARY_DIR}/headless_out" WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+# A stage opened as the active tab (no character behind it) must not crash the editor
+add_test(NAME stage_open COMMAND bash tools/ui/stage_open_ctest.sh $<TARGET_FILE:gonptechan> C:/games/mbaacc/bg/bg07.dat "${CMAKE_BINARY_DIR}/stage_open_out" WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(stage_open PROPERTIES LABELS gpu SKIP_RETURN_CODE 77)
 
 # CG manager core + command line (docs/cg/cg_manager_design.md)
 set(CGM_CORE_SOURCES src/cgm/cgm_bank.cpp src/cgm/cgm_ops.cpp src/cgm/cgm_export.cpp src/cgm/cgm_io.cpp src/cgm/cgm_palette.cpp src/cgm/cgm_struct.cpp src/cgm/cgm_folder.cpp src/cgm/cgm_ccpal.cpp)
