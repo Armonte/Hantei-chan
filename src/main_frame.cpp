@@ -215,9 +215,13 @@ void MainFrame::Draw()
 
 void MainFrame::WarmStyle()
 {
+	// Light values for every colour this theme does not name. Without them they stay from the theme before it (dark at
+	// startup): the text caret was white on the white input fields.
+	ImGui::StyleColorsLight();
 	ImVec4* colors = ImGui::GetStyle().Colors;
 
 	colors[ImGuiCol_Text]                   = ImVec4(0.00f, 0.00f, 0.00f, 1.00f);
+	colors[ImGuiCol_InputTextCursor]        = colors[ImGuiCol_Text];
 	colors[ImGuiCol_TextDisabled]           = ImVec4(0.60f, 0.60f, 0.60f, 1.00f);
 	colors[ImGuiCol_WindowBg]               = ImVec4(0.95f, 0.91f, 0.85f, 1.00f);
 	colors[ImGuiCol_ChildBg]                = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
