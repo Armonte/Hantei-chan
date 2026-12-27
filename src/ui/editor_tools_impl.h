@@ -484,7 +484,7 @@ void MainFrame::UpdateTransport()
 	}
 	if (!m_reverseView) return;
 	// Reverse playback belongs to one view; switching tabs or closing it stops it.
-	if (m_reverseView != getShortcutView()) {
+	if (m_reverseView != getShortcutView() || !m_reverseView->getCharacter()) {
 		m_reverseView = nullptr;
 		return;
 	}
@@ -721,7 +721,7 @@ void MainFrame::DrawPositionSettings()
 	for(auto& v:views) {
 		auto& s=v->getState(); const bool raise=s.positionSettingsRequested;
 		if(raise) { s.positionSettingsOpen=true; s.positionSettingsRequested=false; }
-		if(!s.positionSettingsOpen) continue;
+		if(!s.positionSettingsOpen || !v->getCharacter()) continue;
 		if(raise) { ImGui::SetNextWindowCollapsed(false,ImGuiCond_Always); ImGui::SetNextWindowFocus(); }
 		const auto name="Position tool settings###position_settings_"+std::to_string(v->getId());
 		if(ImGui::Begin(name.c_str(),&s.positionSettingsOpen,ImGuiWindowFlags_AlwaysAutoResize)) {
